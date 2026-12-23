@@ -17,6 +17,7 @@ struct MenuContentView: View {
     return VStack(alignment: .leading, spacing: 12) {
       header
       totalSection
+      LimitsSectionView(limits: model.limits)
       selectorControls
 
       Text(chartCaption)
