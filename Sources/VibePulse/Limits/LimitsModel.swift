@@ -35,6 +35,9 @@ final class LimitsModel: ObservableObject {
   /// Account keys in the order first seen, so "Account 1" stays the same account.
   @Published private(set) var accountOrder: [String: [String]]
   @Published private(set) var nicknames: [String: String]
+  /// Which providers have a key. The keys themselves stay in the keychain.
+  @Published private(set) var keyedProviderIDs: Set<String>
+  @Published private(set) var keyError: String?
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
   @Published private(set) var statuses: [String: ProviderStatus] = [:]
@@ -53,6 +56,7 @@ final class LimitsModel: ObservableObject {
   private var lastRefresh: Date?
   private var backoff = ProviderBackoff()
   private let storage: LimitsStorage?
+  private let keys: ServerTokenStoring & Sendable
   private let loadStatus: @Sendable (URL) async -> ProviderStatus?
   private lazy var salt: SymmetricKey? = try? storage?.salt()
   /// Tells readers of limits.json how old a healthy reading can be.
@@ -66,11 +70,14 @@ final class LimitsModel: ObservableObject {
     defaults: UserDefaults = .standard,
     providers: [LimitProvider] = LimitProvider.all,
     storage: LimitsStorage? = nil,
+    keys: ServerTokenStoring & Sendable = KeychainServerTokens(
+      service: "com.vibepulse.VibePulse.provider-key"),
     loadStatus: @escaping @Sendable (URL) async -> ProviderStatus? = ProviderStatus.load
   ) {
     self.defaults = defaults
     self.providers = providers
     self.storage = storage
+    self.keys = keys
     self.loadStatus = loadStatus
     isEnabled = defaults.bool(forKey: Key.enabled)
     menuBarMode =
@@ -87,6 +94,7 @@ final class LimitsModel: ObservableObject {
     folders = defaults.dictionary(forKey: Key.folders) as? [String: [String]] ?? [:]
     accountOrder = defaults.dictionary(forKey: Key.accountOrder) as? [String: [String]] ?? [:]
     nicknames = defaults.dictionary(forKey: Key.nicknames) as? [String: String] ?? [:]
+    keyedProviderIDs = Set(defaults.stringArray(forKey: Key.keyed) ?? [])
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
     if isEnabled {
       let saved = (try? storage?.load())?.readings ?? []
@@ -97,7 +105,10 @@ final class LimitsModel: ObservableObject {
   }
 
   var checkedProviders: [LimitProvider] {
-    providers.filter { !uncheckedProviderIDs.contains($0.id) }
+    providers.filter {
+      !uncheckedProviderIDs.contains($0.id)
+        && ($0.keyServer == nil || keyedProviderIDs.contains($0.id))
+    }
   }
 
   func setProvider(_ id: String, checked: Bool) {
@@ -111,6 +122,27 @@ final class LimitsModel: ObservableObject {
       statuses[id] = nil
       save()
     }
+  }
+
+  /// An empty key removes the saved one.
+  func setKey(_ key: String, for provider: LimitProvider) {
+    guard let server = provider.keyServer else { return }
+    let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+    keyError = nil
+    do { try keys.write(key, server: server) } catch {
+      keyError = error.localizedDescription
+      return
+    }
+    if key.isEmpty {
+      keyedProviderIDs.remove(provider.id)
+    } else {
+      keyedProviderIDs.insert(provider.id)
+    }
+    defaults.set(keyedProviderIDs.sorted(), forKey: Key.keyed)
+    readings.removeAll { $0.providerID == provider.id }
+    failures[provider.id] = nil
+    save()
+    if !key.isEmpty { Task { await refresh(.user, only: [provider.id]) } }
   }
 
   func addFolder(_ path: String, for providerID: String) {
@@ -186,7 +218,7 @@ final class LimitsModel: ObservableObject {
       lastRefresh = now
     }
     let started = generation
-    let (queue, folders) = (queue, folders)
+    let (queue, folders, keys) = (queue, folders, keys)
     let targets = checkedProviders.filter {
       (ids?.contains($0.id) ?? true) && (trigger == .user
           || failures[$0.id] != .unsupported && backoff.allows($0.id, at: now))
@@ -198,7 +230,8 @@ final class LimitsModel: ObservableObject {
         group.addTask {
           await withCheckedContinuation { continuation in
             queue.addOperation {
-              continuation.resume(returning: (provider.id, provider.readAll(folders: folders[provider.id] ?? [])))
+              let results = provider.readAll(folders: folders[provider.id] ?? [], keys: keys)
+              continuation.resume(returning: (provider.id, results))
             }
           }
         }
@@ -207,7 +240,7 @@ final class LimitsModel: ObservableObject {
       for await (id, results) in group {
         // A change to the folders starts its own refresh, so drop what the old list produced.
         guard started == generation, !uncheckedProviderIDs.contains(id),
-          folders[id] == self.folders[id]
+          folders[id] == self.folders[id], checkedProviders.contains(where: { $0.id == id })
         else { continue }
         apply(results, for: id)
       }
@@ -331,6 +364,7 @@ final class LimitsModel: ObservableObject {
     static let folders = "limitsFolders"
     static let accountOrder = "limitsAccountOrder"
     static let nicknames = "limitsAccountNicknames"
+    static let keyed = "limitsKeyedProviders"
     static let unchecked = "limitsUncheckedProviders"
   }
 }

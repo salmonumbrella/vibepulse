@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct LimitsSettingsView: View {
@@ -8,7 +9,12 @@ struct LimitsSettingsView: View {
       Text("Subscription Limits").font(.headline)
       Toggle("Show how much of each subscription is left", isOn: $limits.isEnabled)
       if limits.isEnabled {
-        Text("VibePulse asks the tools you already use. It never reads their logins.")
+        Text(
+          """
+          VibePulse asks the tools you already use. It never reads their logins.
+          The rest need an API key, which stays in your keychain.
+          """
+        )
           .font(.caption).foregroundColor(.secondary)
         Picker("Menu bar", selection: $limits.menuBarMode) {
           ForEach(MenuBarMode.allCases) { Text($0.title).tag($0) }
@@ -31,8 +37,14 @@ struct LimitsSettingsView: View {
         if let error = limits.alertError {
           Text(error).font(.caption).foregroundColor(.red)
         }
+        if let error = limits.keyError {
+          Text(error).font(.caption).foregroundColor(.red)
+        }
         ForEach(limits.providers) { provider in
           providerRow(provider)
+          if provider.keyServer != nil, !limits.uncheckedProviderIDs.contains(provider.id) {
+            KeyField(limits: limits, provider: provider).padding(.leading, 20)
+          }
           if provider.folderVariable != nil, !limits.uncheckedProviderIDs.contains(provider.id) {
             accounts(provider).padding(.leading, 20)
           }
@@ -81,6 +93,9 @@ struct LimitsSettingsView: View {
 
   private func summary(for provider: LimitProvider) -> String {
     if limits.uncheckedProviderIDs.contains(provider.id) { return "Off" }
+    if provider.keyServer != nil, !limits.keyedProviderIDs.contains(provider.id) {
+      return "Needs an API key"
+    }
     if let failure = limits.failures[provider.id] {
       return failure.message.prefix(1).uppercased() + failure.message.dropFirst()
     }
@@ -103,5 +118,28 @@ struct LimitsSettingsView: View {
       isOn: Binding(
         get: { !limits.uncheckedProviderIDs.contains(provider.id) },
         set: { limits.setProvider(provider.id, checked: $0) }))
+  }
+}
+
+private struct KeyField: View {
+  @ObservedObject var limits: LimitsModel
+  let provider: LimitProvider
+  @State private var key = ""
+
+  var body: some View {
+    HStack {
+      if limits.keyedProviderIDs.contains(provider.id) {
+        Text("API key saved").font(.caption)
+        Button("Remove") { limits.setKey("", for: provider) }
+          .buttonStyle(.borderless).font(.caption)
+      } else {
+        SecureField("API key", text: $key).textFieldStyle(.roundedBorder).frame(width: 200)
+        Button("Save") {
+          limits.setKey(key, for: provider)
+          key = ""
+        }
+        .disabled(key.isEmpty)
+      }
+    }
   }
 }

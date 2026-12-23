@@ -7,10 +7,12 @@ protocol ServerTokenStoring {
 }
 
 struct KeychainServerTokens: ServerTokenStoring {
+  var service = "com.vibepulse.VibePulse.server-token"
+
   private func query(_ server: String) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "com.vibepulse.VibePulse.server-token",
+      kSecAttrService as String: service,
       kSecAttrAccount as String: UsageFetcher.normalizedServerURL(server),
     ]
   }

@@ -62,6 +62,7 @@ struct LimitReading: Codable, Equatable, Identifiable, Sendable {
 enum LimitFailure: Error, Equatable, Sendable {
   case notInstalled
   case signedOut
+  case keyRejected
   case timedOut
   /// The tool answered in a way this version cannot use. Asking again will not help.
   case unsupported
@@ -71,6 +72,7 @@ enum LimitFailure: Error, Equatable, Sendable {
     switch self {
     case .notInstalled: return "not installed"
     case .signedOut: return "signed out"
+    case .keyRejected: return "did not accept the key"
     case .timedOut: return "took too long"
     case .unsupported: return "needs an update"
     case .failed: return "could not refresh"

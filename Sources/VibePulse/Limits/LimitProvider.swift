@@ -4,6 +4,8 @@ struct LimitRequest: Sendable {
   var now = Date()
   /// Another folder the tool is signed in from. Nil means its usual one.
   var folder: String?
+  /// Set only for providers with a `keyServer`.
+  var apiKey: String?
 }
 
 /// A service whose limits VibePulse can read. Adding one means writing its `read`.
@@ -14,12 +16,22 @@ struct LimitProvider: Identifiable, Sendable {
   var folderVariable: String?
   /// A public page run on Statuspage.
   var statusPage: URL?
+  /// Where an API key is sent. Nil for tools that hold their own login.
+  var keyServer: String?
   /// Blocks while it works, so it runs off the main thread. A failure is a result like any
   /// other, so one provider can never stop the rest.
   let read: @Sendable (LimitRequest) -> [LimitResult]
 
   /// Reads the usual folder, then each extra one.
-  func readAll(folders: [String], now: Date = Date()) -> [LimitResult] {
+  func readAll(
+    folders: [String], keys: ServerTokenStoring, now: Date = Date()
+  ) -> [LimitResult] {
+    if let keyServer {
+      guard let key = try? keys.read(server: keyServer), !key.isEmpty else {
+        return Self.results(for: id) { throw LimitFailure.signedOut }
+      }
+      return read(LimitRequest(now: now, apiKey: key))
+    }
     let extra = folderVariable == nil ? [] : folders
     return read(LimitRequest(now: now))
       + extra.flatMap { folder in
@@ -31,7 +43,7 @@ struct LimitProvider: Identifiable, Sendable {
       }
   }
 
-  static let all: [LimitProvider] = [.codex, .claude]
+  static let all: [LimitProvider] = [.codex, .claude, .openRouter, .zai]
 }
 
 extension LimitProvider {
