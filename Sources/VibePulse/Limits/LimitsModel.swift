@@ -18,6 +18,13 @@ final class LimitsModel: ObservableObject {
     }
   }
   @Published private(set) var uncheckedProviderIDs: Set<String>
+  @Published var menuBarMode: MenuBarMode {
+    didSet { defaults.set(menuBarMode.rawValue, forKey: Key.menuBarMode) }
+  }
+  /// Nil means whichever limit is tightest.
+  @Published var menuBarProviderID: String? {
+    didSet { defaults.set(menuBarProviderID, forKey: Key.menuBarProvider) }
+  }
 
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
@@ -49,6 +56,9 @@ final class LimitsModel: ObservableObject {
     self.providers = providers
     self.storage = storage
     isEnabled = defaults.bool(forKey: Key.enabled)
+    menuBarMode =
+      defaults.string(forKey: Key.menuBarMode).flatMap(MenuBarMode.init) ?? .spend
+    menuBarProviderID = defaults.string(forKey: Key.menuBarProvider)
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
     if isEnabled {
       let saved = (try? storage?.load())?.readings ?? []
@@ -157,6 +167,8 @@ final class LimitsModel: ObservableObject {
 
   enum Key {
     static let enabled = "limitsEnabled"
+    static let menuBarMode = "menuBarMode"
+    static let menuBarProvider = "menuBarLimitProvider"
     static let unchecked = "limitsUncheckedProviders"
   }
 }

@@ -10,6 +10,16 @@ struct LimitsSettingsView: View {
       if limits.isEnabled {
         Text("VibePulse asks the tools you already use. It never reads their logins.")
           .font(.caption).foregroundColor(.secondary)
+        Picker("Menu bar", selection: $limits.menuBarMode) {
+          ForEach(MenuBarMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        if limits.menuBarMode != .spend {
+          Picker("Limit to show", selection: $limits.menuBarProviderID) {
+            Text("Tightest").tag(String?.none)
+            ForEach(limits.checkedProviders) { Text($0.displayName).tag(Optional($0.id)) }
+          }
+        }
         ForEach(limits.providers) { provider in
           providerRow(provider)
           Text(summary(for: provider)).font(.caption).foregroundColor(.secondary)
