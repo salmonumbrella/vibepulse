@@ -62,7 +62,29 @@ enum CodexLimits {
     }
     // The account ID also tells two workspaces under one email apart.
     let identity = LimitJSON.text(limits["accountId"]) ?? LimitJSON.text(account["email"])
-    return (identity, LimitReading(providerID: "codex", observedAt: now, windows: windows))
+    let extras = extras(main: main, limits: limits, account: account)
+    return (
+      identity,
+      LimitReading(providerID: "codex", observedAt: now, windows: windows, extras: extras)
+    )
+  }
+
+  private static func extras(
+    main: [String: Any], limits: [String: Any], account: [String: Any]
+  ) -> LimitExtras? {
+    var extras = LimitExtras()
+    extras.plan = (LimitJSON.text(main["planType"]) ?? LimitJSON.text(account["planType"]))
+      .flatMap { $0 == "unknown" ? nil : $0.capitalized }
+    // The balance is text, and is missing when Codex does not know it.
+    if let credits = main["credits"] as? [String: Any], credits["unlimited"] as? Bool != true {
+      extras.creditsLeft = LimitJSON.text(credits["balance"]).flatMap(Double.init)
+        .flatMap { $0.isFinite ? $0 : nil }
+    }
+    if let resets = limits["rateLimitResetCredits"] as? [String: Any] {
+      extras.bankedResets = LimitJSON.number(resets["availableCount"])
+        .flatMap { Int(exactly: $0) }
+    }
+    return extras.isEmpty ? nil : extras
   }
 }
 

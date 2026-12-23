@@ -20,7 +20,10 @@ enum ClaudeLimits {
     // The report names no account. Make sure it did not change while we asked.
     guard try status(run) == account else { throw LimitFailure.failed }
     return (
-      account.identity, LimitReading(providerID: "claude", observedAt: now, windows: windows)
+      account.identity,
+      LimitReading(
+        providerID: "claude", observedAt: now, windows: windows,
+        extras: account.plan.map { LimitExtras(plan: $0.capitalized) })
     )
   }
 

@@ -40,7 +40,13 @@ struct LimitsSectionView: View {
             name: window.id == reading.windows.first?.id
               ? name(reading.providerID) : window.title ?? "",
             window: window, now: now)
+          if let pace = LimitsPresentation.paceText(
+            window, observedAt: reading.observedAt, now: now)
+          {
+            note(pace)
+          }
         }
+        if let extras = reading.extras { note(LimitsPresentation.extrasText(extras)) }
         if reading.isStale {
           note("Last read \(reading.observedAt.formatted(.relative(presentation: .named)))")
         }

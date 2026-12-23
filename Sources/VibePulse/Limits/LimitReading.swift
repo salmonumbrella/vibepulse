@@ -11,6 +11,32 @@ struct LimitWindow: Codable, Equatable, Identifiable, Sendable {
   var leftPercent: Double { min(100, max(0, 100 - usedPercent)) }
 
   func hasReset(by now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
+
+  /// Assumes use goes on at this window's average speed so far. Nil when there is too little to
+  /// go on: no use yet, a limit already used up, or less than 5% of the window behind us.
+  func pace(at observedAt: Date) -> LimitPace? {
+    guard let resetsAt, let windowMinutes, usedPercent > 0, usedPercent < 100 else { return nil }
+    let length = Double(windowMinutes) * 60
+    let elapsed = length - resetsAt.timeIntervalSince(observedAt)
+    guard elapsed >= length * 0.05, elapsed < length else { return nil }
+    let runsOut = observedAt.addingTimeInterval((100 - usedPercent) / usedPercent * elapsed)
+    return runsOut < resetsAt ? .runsOut(runsOut) : .lastsUntilReset
+  }
+}
+
+enum LimitPace: Equatable, Sendable {
+  case lastsUntilReset
+  case runsOut(Date)
+}
+
+/// Amounts reported beside the limits. They never count toward spend.
+struct LimitExtras: Codable, Equatable, Sendable {
+  var plan: String?
+  /// Nil means unknown. Zero means the provider reported a balance of zero.
+  var creditsLeft: Double?
+  var bankedResets: Int?
+
+  var isEmpty: Bool { self == LimitExtras() }
 }
 
 /// One account's limits at one moment.
@@ -18,6 +44,7 @@ struct LimitReading: Codable, Equatable, Identifiable, Sendable {
   let providerID: String
   let observedAt: Date
   let windows: [LimitWindow]
+  var extras: LimitExtras?
   /// A salted hash of the account. Nil when the provider named no account; those are never saved.
   var accountKey: String?
   /// True for a reading carried over from an earlier refresh or launch.
@@ -26,7 +53,7 @@ struct LimitReading: Codable, Equatable, Identifiable, Sendable {
   var id: String { "\(providerID)/\(accountKey ?? "")" }
 
   private enum CodingKeys: String, CodingKey {
-    case providerID, observedAt, windows, accountKey
+    case providerID, observedAt, windows, extras, accountKey
   }
 }
 

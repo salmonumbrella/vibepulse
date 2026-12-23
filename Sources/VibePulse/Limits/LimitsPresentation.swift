@@ -41,4 +41,28 @@ enum LimitsPresentation {
     style.timeZone = calendar.timeZone
     return "resets \(reset.formatted(style))"
   }
+
+  static func paceText(_ window: LimitWindow, observedAt: Date, now: Date) -> String? {
+    guard !window.hasReset(by: now) else { return nil }
+    switch window.pace(at: observedAt) {
+    case .lastsUntilReset: return "lasts until reset"
+    case .runsOut(let date) where date > now:
+      let sameDay = Calendar.current.isDate(date, inSameDayAs: now)
+      let style = Date.FormatStyle.dateTime.hour().minute()
+      return "runs out around \(date.formatted(sameDay ? style : style.weekday(.abbreviated)))"
+    case .runsOut, nil: return nil
+    }
+  }
+
+  static func extrasText(_ extras: LimitExtras) -> String {
+    var parts: [String] = []
+    if let plan = extras.plan { parts.append(plan) }
+    if let credits = extras.creditsLeft {
+      parts.append("\(credits.formatted(.number.precision(.fractionLength(0...2)))) credits")
+    }
+    if let resets = extras.bankedResets, resets > 0 {
+      parts.append("\(resets) banked \(resets == 1 ? "reset" : "resets")")
+    }
+    return parts.joined(separator: " · ")
+  }
 }
