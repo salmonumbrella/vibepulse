@@ -61,7 +61,10 @@ struct MenuContentView: View {
     .coordinateSpace(name: UsageChartView.menuCoordinateSpace)
     .frame(width: 360)
     .background(Color(nsColor: .windowBackgroundColor))
-    .background(MenuWindowObserver { model.refreshNow(refreshHistory: false) })
+    .background(MenuWindowObserver {
+      model.refreshNow(refreshHistory: false)
+      Task { await model.limits.refresh(.menuOpened) }
+    })
   }
 
   private var selectorControls: some View {
@@ -202,9 +205,11 @@ struct MenuContentView: View {
   private var controls: some View {
     HStack {
       Button("Refresh") {
-        model.refreshNow()
+        // Each source ignores the click if it is already busy.
+        if !model.isRefreshing { model.refreshNow() }
+        Task { await model.limits.refresh(.user) }
       }
-      .disabled(model.isRefreshing)
+      .disabled(model.isRefreshing && !model.limits.isEnabled)
 
       Button("Settings") {
         model.openSettings()

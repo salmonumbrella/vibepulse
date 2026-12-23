@@ -367,7 +367,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     return environment
   }
 
-  private static func buildSearchPaths(
+  static func buildSearchPaths(
     home: String = FileManager.default.homeDirectoryForCurrentUser.path,
     environment: [String: String] = ProcessInfo.processInfo.environment
   ) -> [String] {

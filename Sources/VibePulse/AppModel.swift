@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
     }
   }
 
+  let limits: LimitsModel
   private let defaults: UserDefaults
   private let serverTokens: ServerTokenStoring
   private let agentPreferences: AgentPreferences
@@ -115,8 +116,10 @@ final class AppModel: ObservableObject {
     store suppliedStore: UsageStore? = nil,
     nonAutomatedStore suppliedNonAutomatedStore: UsageStore? = nil,
     serverTokens: ServerTokenStoring = KeychainServerTokens(),
-    fetcher: UsageFetching = UsageFetcher()
+    fetcher: UsageFetching = UsageFetcher(),
+    limits: LimitsModel? = nil
   ) {
+    self.limits = limits ?? LimitsModel(defaults: defaults)
     self.defaults = defaults
     self.serverTokens = serverTokens
     self.fetcher = fetcher
@@ -738,6 +741,7 @@ final class AppModel: ObservableObject {
     timer.setEventHandler { [weak self] in
       Task { @MainActor in
         self?.refreshNow(refreshHistory: false)
+        await self?.limits.refresh(.timer)
       }
     }
     timer.resume()

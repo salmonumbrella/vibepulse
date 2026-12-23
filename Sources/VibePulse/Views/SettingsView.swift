@@ -8,6 +8,8 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: 0) {
         dataSourcesSection
         sectionDivider
+        LimitsSettingsView(limits: model.limits)
+        sectionDivider
         startupSection
         sectionDivider
         dependenciesSection
