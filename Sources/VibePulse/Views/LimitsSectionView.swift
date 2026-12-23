@@ -64,11 +64,31 @@ struct LimitsSectionView: View {
       ForEach(limits.failures.sorted { $0.key < $1.key }, id: \.key) { id, failure in
         note("\(name(id)) \(failure.message)")
       }
+      // Listed apart from the limits, so an outage shows even when nothing could be read.
+      ForEach(limits.statuses.sorted { $0.key < $1.key }, id: \.key) { id, status in
+        badge(status, providerID: id)
+      }
       if hidden > 0 {
         Button(showsAll ? "Show fewer" : "\(hidden) more") { showsAll.toggle() }
           .buttonStyle(.borderless)
           .font(.caption)
       }
+    }
+  }
+
+  @ViewBuilder
+  private func badge(_ status: ProviderStatus, providerID: String) -> some View {
+    let label = Label(
+      "\(name(providerID)): \(status.title)",
+      systemImage: status.level == .maintenance
+        ? "wrench.fill" : "bolt.trianglebadge.exclamationmark"
+    )
+    .font(.caption)
+    .help(status.detail ?? status.title)
+    if let page = limits.providers.first(where: { $0.id == providerID })?.statusPage {
+      Link(destination: page) { label }
+    } else {
+      label
     }
   }
 

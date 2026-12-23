@@ -90,7 +90,8 @@ enum CodexLimits {
 
 extension LimitProvider {
   static let codex = LimitProvider(
-    id: "codex", displayName: "Codex", folderVariable: "CODEX_HOME"
+    id: "codex", displayName: "Codex", folderVariable: "CODEX_HOME",
+    statusPage: URL(string: "https://status.openai.com")
   ) { request in
     results(for: "codex") {
       try CodexLimits.read(

@@ -102,7 +102,8 @@ enum ClaudeLimits {
 
 extension LimitProvider {
   static let claude = LimitProvider(
-    id: "claude", displayName: "Claude", folderVariable: "CLAUDE_CONFIG_DIR"
+    id: "claude", displayName: "Claude", folderVariable: "CLAUDE_CONFIG_DIR",
+    statusPage: URL(string: "https://status.claude.com")
   ) { request in
     results(for: "claude") {
       let executable = try ToolLocator.find("claude")

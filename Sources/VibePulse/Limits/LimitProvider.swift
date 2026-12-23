@@ -12,6 +12,8 @@ struct LimitProvider: Identifiable, Sendable {
   let displayName: String
   /// The tool's own setting for using another folder. Nil when it has none.
   var folderVariable: String?
+  /// A public page run on Statuspage.
+  var statusPage: URL?
   /// Blocks while it works, so it runs off the main thread. A failure is a result like any
   /// other, so one provider can never stop the rest.
   let read: @Sendable (LimitRequest) -> [LimitResult]

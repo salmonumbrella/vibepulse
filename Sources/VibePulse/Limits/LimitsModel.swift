@@ -37,6 +37,7 @@ final class LimitsModel: ObservableObject {
   @Published private(set) var nicknames: [String: String]
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
+  @Published private(set) var statuses: [String: ProviderStatus] = [:]
   @Published private(set) var isRefreshing = false
 
   let providers: [LimitProvider]
@@ -52,6 +53,7 @@ final class LimitsModel: ObservableObject {
   private var lastRefresh: Date?
   private var backoff = ProviderBackoff()
   private let storage: LimitsStorage?
+  private let loadStatus: @Sendable (URL) async -> ProviderStatus?
   private lazy var salt: SymmetricKey? = try? storage?.salt()
   /// Tells readers of limits.json how old a healthy reading can be.
   var refreshIntervalSeconds = 900
@@ -63,11 +65,13 @@ final class LimitsModel: ObservableObject {
   init(
     defaults: UserDefaults = .standard,
     providers: [LimitProvider] = LimitProvider.all,
-    storage: LimitsStorage? = nil
+    storage: LimitsStorage? = nil,
+    loadStatus: @escaping @Sendable (URL) async -> ProviderStatus? = ProviderStatus.load
   ) {
     self.defaults = defaults
     self.providers = providers
     self.storage = storage
+    self.loadStatus = loadStatus
     isEnabled = defaults.bool(forKey: Key.enabled)
     menuBarMode =
       defaults.string(forKey: Key.menuBarMode).flatMap(MenuBarMode.init) ?? .spend
@@ -104,6 +108,7 @@ final class LimitsModel: ObservableObject {
     } else {
       readings.removeAll { $0.providerID == id }
       failures[id] = nil
+      statuses[id] = nil
       save()
     }
   }
@@ -186,6 +191,8 @@ final class LimitsModel: ObservableObject {
       (ids?.contains($0.id) ?? true) && (trigger == .user
           || failures[$0.id] != .unsupported && backoff.allows($0.id, at: now))
     }
+    // Includes providers that keep failing, since an outage may be why.
+    let statusRefresh = Task { await refreshStatuses(only: ids) }
     await withTaskGroup(of: (String, [LimitResult]).self) { group in
       for provider in targets {
         group.addTask {
@@ -206,6 +213,22 @@ final class LimitsModel: ObservableObject {
       }
     }
     if ids == nil, started == generation { isRefreshing = false }
+    await statusRefresh.value
+  }
+
+  private func refreshStatuses(only ids: Set<String>?) async {
+    let (started, loadStatus) = (generation, loadStatus)
+    let targets = checkedProviders.filter { ids?.contains($0.id) ?? true }
+    await withTaskGroup(of: (String, ProviderStatus?).self) { group in
+      for provider in targets {
+        guard let page = provider.statusPage else { continue }
+        group.addTask { (provider.id, await loadStatus(page)) }
+      }
+      for await (id, status) in group
+      where started == generation && !uncheckedProviderIDs.contains(id) {
+        statuses[id] = status
+      }
+    }
   }
 
   private func apply(_ results: [LimitResult], for providerID: String) {
@@ -290,6 +313,7 @@ final class LimitsModel: ObservableObject {
     generation += 1
     readings = []
     failures = [:]
+    statuses = [:]
     isRefreshing = false
     lastRefresh = nil
     backoff = ProviderBackoff()
