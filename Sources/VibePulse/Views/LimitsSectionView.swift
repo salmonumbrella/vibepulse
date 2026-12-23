@@ -88,6 +88,9 @@ struct LimitsSectionView: View {
     } else {
       LimitBurndownChart(samples: samples, longestGap: limits.longestHistoryGap)
     }
+    if window.windowMinutes == PastLimitWindows.weekMinutes, reading.accountKey != nil {
+      PastLimitsView(limits: limits, reading: reading, window: window)
+    }
   }
 
   private func name(_ providerID: String) -> String {

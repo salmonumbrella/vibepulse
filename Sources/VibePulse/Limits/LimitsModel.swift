@@ -28,6 +28,8 @@ final class LimitsModel: ObservableObject {
 
   @Published private(set) var alertKinds: Set<QuotaAlertKind>
   @Published private(set) var alertError: String?
+  /// Which agent's spend sits beside which provider. You choose; names are never matched.
+  @Published private(set) var comparisonAgents: [String: String]
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
   @Published private(set) var isRefreshing = false
@@ -71,6 +73,8 @@ final class LimitsModel: ObservableObject {
       defaults.data(forKey: Key.alertState)
       .flatMap { try? JSONDecoder().decode(QuotaAlertEvaluator.self, from: $0) }
       ?? QuotaAlertEvaluator()
+    comparisonAgents =
+      defaults.dictionary(forKey: Key.comparisonAgents) as? [String: String] ?? [:]
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
     if isEnabled {
       let saved = (try? storage?.load())?.readings ?? []
@@ -199,6 +203,27 @@ final class LimitsModel: ObservableObject {
         accountKey: accountKey, windowID: window.id, since: since)) ?? []
   }
 
+  func setComparisonAgent(_ agentID: String?, for providerID: String) {
+    comparisonAgents[providerID] = agentID
+    defaults.set(comparisonAgents, forKey: Key.comparisonAgents)
+  }
+
+  func pastWindows(for reading: LimitReading, window: LimitWindow, now: Date) -> [PastLimitWindow] {
+    guard let historyStore else { return [] }
+    let since = now.addingTimeInterval(-LimitHistory.retention)
+    let timeZone = TimeZone.autoupdatingCurrent
+    let spend = comparisonAgents[reading.providerID].map { agentID in
+      let rollups = historyStore.fetchDailyRollups(
+        since: DateHelper.dateKey(for: since, in: timeZone), timeZone: timeZone)
+      return Dictionary(
+        rollups.filter { $0.tool.rawValue == agentID }.map { ($0.dateKey, $0.totalCost) },
+        uniquingKeysWith: +)
+    }
+    return PastLimitWindows.build(
+      samples: history(for: reading, window: window, since: since), dailySpend: spend,
+      timeZone: timeZone, now: now)
+  }
+
   /// Missing one refresh is normal. Missing two is a gap.
   var longestHistoryGap: TimeInterval { max(5400, Double(refreshIntervalSeconds) * 2.5) }
 
@@ -227,6 +252,7 @@ final class LimitsModel: ObservableObject {
     static let menuBarProvider = "menuBarLimitProvider"
     static let alertKinds = "limitsAlertKinds"
     static let alertState = "limitsAlertState"
+    static let comparisonAgents = "limitsComparisonAgents"
     static let unchecked = "limitsUncheckedProviders"
   }
 }
