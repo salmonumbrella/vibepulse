@@ -41,6 +41,9 @@ struct LimitsSectionView: View {
               ? name(reading.providerID) : window.title ?? "",
             window: window, now: now)
         }
+        if reading.isStale {
+          note("Last read \(reading.observedAt.formatted(.relative(presentation: .named)))")
+        }
       }
       ForEach(limits.failures.sorted { $0.key < $1.key }, id: \.key) { id, failure in
         note("\(name(id)) \(failure.message)")

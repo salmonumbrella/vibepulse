@@ -119,7 +119,7 @@ final class AppModel: ObservableObject {
     fetcher: UsageFetching = UsageFetcher(),
     limits: LimitsModel? = nil
   ) {
-    self.limits = limits ?? LimitsModel(defaults: defaults)
+    self.limits = limits ?? LimitsModel(defaults: defaults, storage: .standard())
     self.defaults = defaults
     self.serverTokens = serverTokens
     self.fetcher = fetcher
@@ -736,6 +736,7 @@ final class AppModel: ObservableObject {
     timer?.cancel()
     let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .background))
     let intervalSeconds = max(60, refreshInterval.seconds)
+    limits.refreshIntervalSeconds = intervalSeconds
     timer.schedule(
       deadline: .now() + .seconds(intervalSeconds), repeating: .seconds(intervalSeconds))
     timer.setEventHandler { [weak self] in

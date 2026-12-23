@@ -18,8 +18,16 @@ struct LimitReading: Codable, Equatable, Identifiable, Sendable {
   let providerID: String
   let observedAt: Date
   let windows: [LimitWindow]
+  /// A salted hash of the account. Nil when the provider named no account; those are never saved.
+  var accountKey: String?
+  /// True for a reading carried over from an earlier refresh or launch.
+  var isStale = false
 
-  var id: String { providerID }
+  var id: String { "\(providerID)/\(accountKey ?? "")" }
+
+  private enum CodingKeys: String, CodingKey {
+    case providerID, observedAt, windows, accountKey
+  }
 }
 
 enum LimitFailure: Error, Equatable, Sendable {

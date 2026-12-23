@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum LimitsRefreshTrigger: Sendable {
@@ -33,16 +34,28 @@ final class LimitsModel: ObservableObject {
     return queue
   }()
   private var lastRefresh: Date?
+  private var backoff = ProviderBackoff()
+  private let storage: LimitsStorage?
+  private lazy var salt: SymmetricKey? = try? storage?.salt()
+  /// Tells readers of limits.json how old a healthy reading can be.
+  var refreshIntervalSeconds = 900
 
   init(
     defaults: UserDefaults = .standard,
-    providers: [LimitProvider] = LimitProvider.all
+    providers: [LimitProvider] = LimitProvider.all,
+    storage: LimitsStorage? = nil
   ) {
     self.defaults = defaults
     self.providers = providers
+    self.storage = storage
     isEnabled = defaults.bool(forKey: Key.enabled)
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
-    if isEnabled { Task { await refresh(.timer) } }
+    if isEnabled {
+      let saved = (try? storage?.load())?.readings ?? []
+      readings = LimitsPolicy.stale(saved, now: Date())
+        .filter { !uncheckedProviderIDs.contains($0.providerID) }
+      Task { await refresh(.timer) }
+    }
   }
 
   var checkedProviders: [LimitProvider] {
@@ -57,6 +70,7 @@ final class LimitsModel: ObservableObject {
     } else {
       readings.removeAll { $0.providerID == id }
       failures[id] = nil
+      save()
     }
   }
 
@@ -76,7 +90,8 @@ final class LimitsModel: ObservableObject {
     let started = generation
     let queue = queue
     let targets = checkedProviders.filter {
-      (ids?.contains($0.id) ?? true) && (trigger == .user || failures[$0.id] != .unsupported)
+      (ids?.contains($0.id) ?? true) && (trigger == .user
+          || failures[$0.id] != .unsupported && backoff.allows($0.id, at: now))
     }
     await withTaskGroup(of: (String, [LimitResult]).self) { group in
       for provider in targets {
@@ -99,14 +114,34 @@ final class LimitsModel: ObservableObject {
   }
 
   private func apply(_ results: [LimitResult], for providerID: String) {
-    readings.removeAll { $0.providerID == providerID }
-    failures[providerID] = nil
+    var fresh: [LimitReading] = []
+    var failed: [LimitFailure] = []
     for result in results {
       switch result.result {
-      case .reading(let reading): readings.append(reading)
-      case .failure(let failure): failures[providerID] = failure
+      case .reading(var reading):
+        if let identity = result.identity, let salt {
+          reading.accountKey = LimitsStorage.accountKey(
+            providerID: providerID, identity: identity, salt: salt)
+        }
+        fresh.append(reading)
+      case .failure(let failure): failed.append(failure)
       }
     }
+    let now = Date()
+    let previous = readings.filter { $0.providerID == providerID }
+    readings.removeAll { $0.providerID == providerID }
+    readings += LimitsPolicy.merge(previous: previous, fresh: fresh, failures: failed, now: now)
+    failures[providerID] = failed.first
+    backoff.record(providerID, failed: !failed.isEmpty, at: now)
+    save()
+  }
+
+  private func save() {
+    // A failed write only costs the next launch its head start.
+    try? storage?.save(
+      LimitsSnapshot(
+        refreshIntervalSeconds: refreshIntervalSeconds,
+        readings: readings.filter { $0.accountKey != nil }))
   }
 
   private func configurationChanged() {
@@ -115,6 +150,8 @@ final class LimitsModel: ObservableObject {
     failures = [:]
     isRefreshing = false
     lastRefresh = nil
+    backoff = ProviderBackoff()
+    save()
     if isEnabled { Task { await refresh(.user) } }
   }
 
