@@ -30,6 +30,11 @@ final class LimitsModel: ObservableObject {
   @Published private(set) var alertError: String?
   /// Which agent's spend sits beside which provider. You choose; names are never matched.
   @Published private(set) var comparisonAgents: [String: String]
+  /// Extra folders to read, by provider.
+  @Published private(set) var folders: [String: [String]]
+  /// Account keys in the order first seen, so "Account 1" stays the same account.
+  @Published private(set) var accountOrder: [String: [String]]
+  @Published private(set) var nicknames: [String: String]
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
   @Published private(set) var isRefreshing = false
@@ -75,6 +80,9 @@ final class LimitsModel: ObservableObject {
       ?? QuotaAlertEvaluator()
     comparisonAgents =
       defaults.dictionary(forKey: Key.comparisonAgents) as? [String: String] ?? [:]
+    folders = defaults.dictionary(forKey: Key.folders) as? [String: [String]] ?? [:]
+    accountOrder = defaults.dictionary(forKey: Key.accountOrder) as? [String: [String]] ?? [:]
+    nicknames = defaults.dictionary(forKey: Key.nicknames) as? [String: String] ?? [:]
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
     if isEnabled {
       let saved = (try? storage?.load())?.readings ?? []
@@ -98,6 +106,44 @@ final class LimitsModel: ObservableObject {
       failures[id] = nil
       save()
     }
+  }
+
+  func addFolder(_ path: String, for providerID: String) {
+    guard folders[providerID]?.contains(path) != true else { return }
+    setFolders((folders[providerID] ?? []) + [path], for: providerID)
+  }
+
+  func removeFolder(_ path: String, for providerID: String) {
+    setFolders((folders[providerID] ?? []).filter { $0 != path }, for: providerID)
+  }
+
+  private func setFolders(_ paths: [String], for providerID: String) {
+    folders[providerID] = paths.isEmpty ? nil : paths
+    defaults.set(folders, forKey: Key.folders)
+    Task { await refresh(.user, only: [providerID]) }
+  }
+
+  func setNickname(_ name: String, for accountKey: String) {
+    nicknames[accountKey] = name.isEmpty ? nil : name
+    defaults.set(nicknames, forKey: Key.nicknames)
+  }
+
+  /// A nickname or a number. Never the email.
+  func accountLabel(for reading: LimitReading) -> String? {
+    guard let key = reading.accountKey else { return nil }
+    if let nickname = nicknames[key] { return nickname }
+    guard readings.filter({ $0.providerID == reading.providerID }).count > 1,
+      let index = accountOrder[reading.providerID]?.firstIndex(of: key)
+    else { return nil }
+    return "Account \(index + 1)"
+  }
+
+  private func rememberOrder(_ fresh: [LimitReading], for providerID: String) {
+    var order = accountOrder[providerID] ?? []
+    for key in fresh.compactMap(\.accountKey) where !order.contains(key) { order.append(key) }
+    guard order != accountOrder[providerID] else { return }
+    accountOrder[providerID] = order
+    defaults.set(accountOrder, forKey: Key.accountOrder)
   }
 
   func setAlert(_ kind: QuotaAlertKind, enabled: Bool) async {
@@ -135,25 +181,27 @@ final class LimitsModel: ObservableObject {
       lastRefresh = now
     }
     let started = generation
-    let queue = queue
+    let (queue, folders) = (queue, folders)
     let targets = checkedProviders.filter {
       (ids?.contains($0.id) ?? true) && (trigger == .user
           || failures[$0.id] != .unsupported && backoff.allows($0.id, at: now))
     }
     await withTaskGroup(of: (String, [LimitResult]).self) { group in
       for provider in targets {
-        let request = LimitRequest()
         group.addTask {
           await withCheckedContinuation { continuation in
             queue.addOperation {
-              continuation.resume(returning: (provider.id, provider.read(request)))
+              continuation.resume(returning: (provider.id, provider.readAll(folders: folders[provider.id] ?? [])))
             }
           }
         }
       }
       // Show each provider when it finishes, without waiting for the slowest.
       for await (id, results) in group {
-        guard started == generation, !uncheckedProviderIDs.contains(id) else { continue }
+        // A change to the folders starts its own refresh, so drop what the old list produced.
+        guard started == generation, !uncheckedProviderIDs.contains(id),
+          folders[id] == self.folders[id]
+        else { continue }
         apply(results, for: id)
       }
     }
@@ -162,7 +210,7 @@ final class LimitsModel: ObservableObject {
 
   private func apply(_ results: [LimitResult], for providerID: String) {
     var fresh: [LimitReading] = []
-    var failed: [LimitFailure] = []
+    var failed: [LimitsPolicy.SourceFailure] = []
     for result in results {
       switch result.result {
       case .reading(var reading):
@@ -170,17 +218,20 @@ final class LimitsModel: ObservableObject {
           reading.accountKey = LimitsStorage.accountKey(
             providerID: providerID, identity: identity, salt: salt)
         }
+        reading.source = result.source
         fresh.append(reading)
-      case .failure(let failure): failed.append(failure)
+      case .failure(let failure):
+        failed.append(.init(source: result.source, failure: failure))
       }
     }
+    rememberOrder(fresh, for: providerID)
     fresh.forEach(saveHistory)
     let now = Date()
     fresh.forEach { evaluateAlerts($0, now: now) }
     let previous = readings.filter { $0.providerID == providerID }
     readings.removeAll { $0.providerID == providerID }
     readings += LimitsPolicy.merge(previous: previous, fresh: fresh, failures: failed, now: now)
-    failures[providerID] = failed.first
+    failures[providerID] = failed.first?.failure
     backoff.record(providerID, failed: !failed.isEmpty, at: now)
     save()
   }
@@ -253,6 +304,9 @@ final class LimitsModel: ObservableObject {
     static let alertKinds = "limitsAlertKinds"
     static let alertState = "limitsAlertState"
     static let comparisonAgents = "limitsComparisonAgents"
+    static let folders = "limitsFolders"
+    static let accountOrder = "limitsAccountOrder"
+    static let nicknames = "limitsAccountNicknames"
     static let unchecked = "limitsUncheckedProviders"
   }
 }

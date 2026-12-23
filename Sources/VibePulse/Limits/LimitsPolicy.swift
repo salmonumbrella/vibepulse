@@ -3,16 +3,29 @@ import Foundation
 enum LimitsPolicy {
   static let longestStaleAge: TimeInterval = 60 * 60
 
+  struct SourceFailure: Equatable {
+    /// The folder that failed, or empty for the tool's usual one.
+    var source = ""
+    var failure: LimitFailure
+  }
+
   /// What to show for one provider after a refresh.
   static func merge(
-    previous: [LimitReading], fresh: [LimitReading], failures: [LimitFailure], now: Date
+    previous: [LimitReading], fresh: [LimitReading], failures: [SourceFailure], now: Date
   ) -> [LimitReading] {
     // A timeout says nothing about the account. Any other failure can mean it changed, so
     // the old numbers are hidden.
-    guard fresh.isEmpty, !failures.isEmpty, failures.allSatisfy({ $0 == .timedOut }) else {
-      return fresh
+    let kept = previous.filter { old in
+      !fresh.contains { $0.accountKey == old.accountKey }
+        && failures.contains { $0.source == old.source && $0.failure == .timedOut }
     }
-    return stale(previous, now: now)
+    return unique(fresh) + stale(kept, now: now)
+  }
+
+  /// Two folders can be signed in to the same account. Show it once.
+  private static func unique(_ readings: [LimitReading]) -> [LimitReading] {
+    var seen: Set<String> = []
+    return readings.filter { $0.accountKey.map { seen.insert($0).inserted } ?? true }
   }
 
   static func stale(_ readings: [LimitReading], now: Date) -> [LimitReading] {

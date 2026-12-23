@@ -89,10 +89,13 @@ enum CodexLimits {
 }
 
 extension LimitProvider {
-  static let codex = LimitProvider(id: "codex", displayName: "Codex") { request in
+  static let codex = LimitProvider(
+    id: "codex", displayName: "Codex", folderVariable: "CODEX_HOME"
+  ) { request in
     results(for: "codex") {
       try CodexLimits.read(
-        executable: ToolLocator.find("codex"), environment: ToolLocator.environment(),
+        executable: ToolLocator.find("codex"),
+        environment: ToolLocator.environment("CODEX_HOME", folder: request.folder),
         now: request.now)
     }
   }

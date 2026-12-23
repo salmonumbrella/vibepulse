@@ -45,7 +45,8 @@ final class LimitsStorageTests: XCTestCase {
   func testOnlyATimeoutKeepsAnOldReading() {
     let old = [reading(age: 600, account: "k")]
     func merged(_ failures: [LimitFailure], _ previous: [LimitReading]) -> [LimitReading] {
-      LimitsPolicy.merge(previous: previous, fresh: [], failures: failures, now: now)
+      LimitsPolicy.merge(
+        previous: previous, fresh: [], failures: failures.map { .init(failure: $0) }, now: now)
     }
     XCTAssertEqual(merged([.timedOut], old).map(\.isStale), [true])
     XCTAssertTrue(merged([.failed], old).isEmpty)

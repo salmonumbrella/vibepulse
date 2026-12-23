@@ -49,6 +49,8 @@ struct LimitReading: Codable, Equatable, Identifiable, Sendable {
   var accountKey: String?
   /// True for a reading carried over from an earlier refresh or launch.
   var isStale = false
+  /// The extra folder it was read from, or empty for the usual one. Never saved.
+  var source = ""
 
   var id: String { "\(providerID)/\(accountKey ?? "")" }
 
@@ -81,6 +83,7 @@ struct LimitResult: Equatable, Sendable {
   let providerID: String
   let identity: String?
   let result: Result
+  var source = ""
 
   enum Result: Equatable, Sendable {
     case reading(LimitReading)

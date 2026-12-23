@@ -35,6 +35,9 @@ struct LimitsSectionView: View {
         note(limits.isRefreshing ? "Reading limits…" : "No limits yet")
       }
       ForEach(shown) { reading in
+        if let account = limits.accountLabel(for: reading) {
+          note("\(name(reading.providerID)) · \(account)")
+        }
         ForEach(reading.windows) { window in
           LimitRow(
             // Later rows name what they cover, such as one model.

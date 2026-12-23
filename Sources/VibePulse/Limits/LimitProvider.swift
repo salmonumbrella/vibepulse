@@ -2,15 +2,32 @@ import Foundation
 
 struct LimitRequest: Sendable {
   var now = Date()
+  /// Another folder the tool is signed in from. Nil means its usual one.
+  var folder: String?
 }
 
 /// A service whose limits VibePulse can read. Adding one means writing its `read`.
 struct LimitProvider: Identifiable, Sendable {
   let id: String
   let displayName: String
+  /// The tool's own setting for using another folder. Nil when it has none.
+  var folderVariable: String?
   /// Blocks while it works, so it runs off the main thread. A failure is a result like any
   /// other, so one provider can never stop the rest.
   let read: @Sendable (LimitRequest) -> [LimitResult]
+
+  /// Reads the usual folder, then each extra one.
+  func readAll(folders: [String], now: Date = Date()) -> [LimitResult] {
+    let extra = folderVariable == nil ? [] : folders
+    return read(LimitRequest(now: now))
+      + extra.flatMap { folder in
+        read(LimitRequest(now: now, folder: folder)).map { result in
+          var result = result
+          result.source = folder
+          return result
+        }
+      }
+  }
 
   static let all: [LimitProvider] = [.codex, .claude]
 }
@@ -44,9 +61,10 @@ enum ToolLocator {
     return URL(fileURLWithPath: path)
   }
 
-  static func environment() -> [String: String] {
+  static func environment(_ variable: String, folder: String?) -> [String: String] {
     var environment = ProcessInfo.processInfo.environment
     environment["PATH"] = UsageFetcher.buildSearchPaths().joined(separator: ":")
+    if let folder { environment[variable] = folder }
     return environment
   }
 }

@@ -33,11 +33,50 @@ struct LimitsSettingsView: View {
         }
         ForEach(limits.providers) { provider in
           providerRow(provider)
+          if provider.folderVariable != nil, !limits.uncheckedProviderIDs.contains(provider.id) {
+            accounts(provider).padding(.leading, 20)
+          }
           Text(summary(for: provider)).font(.caption).foregroundColor(.secondary)
         }
       }
     }
     .toggleStyle(.checkbox)
+  }
+
+  @ViewBuilder
+  private func accounts(_ provider: LimitProvider) -> some View {
+    let folders = limits.folders[provider.id] ?? []
+    ForEach(folders, id: \.self) { folder in
+      HStack {
+        Text((folder as NSString).abbreviatingWithTildeInPath).font(.caption)
+        Button("Remove") { limits.removeFolder(folder, for: provider.id) }
+          .buttonStyle(.borderless).font(.caption)
+      }
+    }
+    if !folders.isEmpty {
+      let keys = limits.accountOrder[provider.id] ?? []
+      ForEach(Array(keys.enumerated()), id: \.element) { index, key in
+        TextField(
+          "Account \(index + 1)",
+          text: Binding(
+            get: { limits.nicknames[key] ?? "" }, set: { limits.setNickname($0, for: key) })
+        )
+        .textFieldStyle(.roundedBorder).frame(width: 200)
+      }
+    }
+    Button("Add another \(provider.displayName) folder…") { chooseFolder(for: provider) }
+      .font(.caption)
+  }
+
+  private func chooseFolder(for provider: LimitProvider) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.showsHiddenFiles = true
+    panel.message = "Choose the folder of another \(provider.displayName) account."
+    if panel.runModal() == .OK, let url = panel.url {
+      limits.addFolder(url.path, for: provider.id)
+    }
   }
 
   private func summary(for provider: LimitProvider) -> String {

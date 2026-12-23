@@ -101,12 +101,15 @@ enum ClaudeLimits {
 }
 
 extension LimitProvider {
-  static let claude = LimitProvider(id: "claude", displayName: "Claude") { request in
+  static let claude = LimitProvider(
+    id: "claude", displayName: "Claude", folderVariable: "CLAUDE_CONFIG_DIR"
+  ) { request in
     results(for: "claude") {
       let executable = try ToolLocator.find("claude")
       return try ClaudeLimits.read(now: request.now) { arguments in
         let output = try ProcessRunner.run(
-          executable: executable, arguments: arguments, environment: ToolLocator.environment(),
+          executable: executable, arguments: arguments,
+          environment: ToolLocator.environment("CLAUDE_CONFIG_DIR", folder: request.folder),
           workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
           deadline: 45, outputLimit: 1024 * 1024)
         if output.timedOut { throw LimitFailure.timedOut }
