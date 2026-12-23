@@ -26,6 +26,8 @@ final class LimitsModel: ObservableObject {
     didSet { defaults.set(menuBarProviderID, forKey: Key.menuBarProvider) }
   }
 
+  @Published private(set) var alertKinds: Set<QuotaAlertKind>
+  @Published private(set) var alertError: String?
   @Published private(set) var readings: [LimitReading] = []
   @Published private(set) var failures: [String: LimitFailure] = [:]
   @Published private(set) var isRefreshing = false
@@ -48,6 +50,8 @@ final class LimitsModel: ObservableObject {
   var refreshIntervalSeconds = 900
   /// The combined database. Limits are not tied to automated or manual sessions.
   var historyStore: UsageStore?
+  var notifier = QuotaNotifier()
+  private var alerts: QuotaAlertEvaluator
 
   init(
     defaults: UserDefaults = .standard,
@@ -61,6 +65,12 @@ final class LimitsModel: ObservableObject {
     menuBarMode =
       defaults.string(forKey: Key.menuBarMode).flatMap(MenuBarMode.init) ?? .spend
     menuBarProviderID = defaults.string(forKey: Key.menuBarProvider)
+    alertKinds = Set(
+      (defaults.stringArray(forKey: Key.alertKinds) ?? []).compactMap(QuotaAlertKind.init))
+    alerts =
+      defaults.data(forKey: Key.alertState)
+      .flatMap { try? JSONDecoder().decode(QuotaAlertEvaluator.self, from: $0) }
+      ?? QuotaAlertEvaluator()
     uncheckedProviderIDs = Set(defaults.stringArray(forKey: Key.unchecked) ?? [])
     if isEnabled {
       let saved = (try? storage?.load())?.readings ?? []
@@ -83,6 +93,27 @@ final class LimitsModel: ObservableObject {
       readings.removeAll { $0.providerID == id }
       failures[id] = nil
       save()
+    }
+  }
+
+  func setAlert(_ kind: QuotaAlertKind, enabled: Bool) async {
+    alertError = nil
+    if enabled, !(await QuotaNotifier.requestPermission()) {
+      alertError = "Allow notifications for VibePulse in System Settings."
+      return
+    }
+    if enabled { alertKinds.insert(kind) } else { alertKinds.remove(kind) }
+    defaults.set(alertKinds.map(\.rawValue).sorted(), forKey: Key.alertKinds)
+  }
+
+  /// Runs even with alerts off, so turning them on does not announce old news.
+  private func evaluateAlerts(_ reading: LimitReading, now: Date) {
+    let found = alerts.evaluate(reading, now: now)
+    // Save first. A crash may lose an alert but never repeat one.
+    defaults.set(try? JSONEncoder().encode(alerts), forKey: Key.alertState)
+    let name = providers.first { $0.id == reading.providerID }?.displayName ?? reading.providerID
+    for alert in found where alertKinds.contains(alert.kind) {
+      notifier.announce(alert, providerName: name, now: now)
     }
   }
 
@@ -141,6 +172,7 @@ final class LimitsModel: ObservableObject {
     }
     fresh.forEach(saveHistory)
     let now = Date()
+    fresh.forEach { evaluateAlerts($0, now: now) }
     let previous = readings.filter { $0.providerID == providerID }
     readings.removeAll { $0.providerID == providerID }
     readings += LimitsPolicy.merge(previous: previous, fresh: fresh, failures: failed, now: now)
@@ -193,6 +225,8 @@ final class LimitsModel: ObservableObject {
     static let enabled = "limitsEnabled"
     static let menuBarMode = "menuBarMode"
     static let menuBarProvider = "menuBarLimitProvider"
+    static let alertKinds = "limitsAlertKinds"
+    static let alertState = "limitsAlertState"
     static let unchecked = "limitsUncheckedProviders"
   }
 }

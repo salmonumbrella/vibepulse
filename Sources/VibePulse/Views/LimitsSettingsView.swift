@@ -20,6 +20,17 @@ struct LimitsSettingsView: View {
             ForEach(limits.checkedProviders) { Text($0.displayName).tag(Optional($0.id)) }
           }
         }
+        Text("Notify me when").font(.callout)
+        ForEach(QuotaAlertKind.allCases) { kind in
+          Toggle(
+            kind.title,
+            isOn: Binding(
+              get: { limits.alertKinds.contains(kind) },
+              set: { on in Task { await limits.setAlert(kind, enabled: on) } }))
+        }
+        if let error = limits.alertError {
+          Text(error).font(.caption).foregroundColor(.red)
+        }
         ForEach(limits.providers) { provider in
           providerRow(provider)
           Text(summary(for: provider)).font(.caption).foregroundColor(.secondary)
