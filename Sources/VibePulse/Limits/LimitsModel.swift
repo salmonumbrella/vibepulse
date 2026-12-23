@@ -46,6 +46,8 @@ final class LimitsModel: ObservableObject {
   private lazy var salt: SymmetricKey? = try? storage?.salt()
   /// Tells readers of limits.json how old a healthy reading can be.
   var refreshIntervalSeconds = 900
+  /// The combined database. Limits are not tied to automated or manual sessions.
+  var historyStore: UsageStore?
 
   init(
     defaults: UserDefaults = .standard,
@@ -137,6 +139,7 @@ final class LimitsModel: ObservableObject {
       case .failure(let failure): failed.append(failure)
       }
     }
+    fresh.forEach(saveHistory)
     let now = Date()
     let previous = readings.filter { $0.providerID == providerID }
     readings.removeAll { $0.providerID == providerID }
@@ -145,6 +148,27 @@ final class LimitsModel: ObservableObject {
     backoff.record(providerID, failed: !failed.isEmpty, at: now)
     save()
   }
+
+  private func saveHistory(_ reading: LimitReading) {
+    guard let accountKey = reading.accountKey else { return }
+    for window in reading.windows {
+      _ = try? historyStore?.saveQuotaSample(
+        QuotaSample(
+          accountKey: accountKey, providerID: reading.providerID, windowID: window.id,
+          windowMinutes: window.windowMinutes, resetsAt: window.resetsAt,
+          usedPercent: window.usedPercent, recordedAt: reading.observedAt))
+    }
+  }
+
+  func history(for reading: LimitReading, window: LimitWindow, since: Date) -> [QuotaSample] {
+    guard let accountKey = reading.accountKey else { return [] }
+    return
+      (try? historyStore?.fetchQuotaSamples(
+        accountKey: accountKey, windowID: window.id, since: since)) ?? []
+  }
+
+  /// Missing one refresh is normal. Missing two is a gap.
+  var longestHistoryGap: TimeInterval { max(5400, Double(refreshIntervalSeconds) * 2.5) }
 
   private func save() {
     // A failed write only costs the next launch its head start.

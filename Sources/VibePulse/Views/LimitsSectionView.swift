@@ -3,6 +3,7 @@ import SwiftUI
 struct LimitsSectionView: View {
   @ObservedObject var limits: LimitsModel
   @State private var showsAll = false
+  @State private var expandedWindow: String?
 
   var body: some View {
     if limits.isEnabled {
@@ -39,12 +40,18 @@ struct LimitsSectionView: View {
             // Later rows name what they cover, such as one model.
             name: window.id == reading.windows.first?.id
               ? name(reading.providerID) : window.title ?? "",
-            window: window, now: now)
+            window: window, now: now
+          )
+          .contentShape(Rectangle())
+          .onTapGesture { toggle(reading, window) }
+          .accessibilityAddTraits(.isButton)
+          .accessibilityHint("Shows how fast this limit is being used")
           if let pace = LimitsPresentation.paceText(
             window, observedAt: reading.observedAt, now: now)
           {
             note(pace)
           }
+          if expandedWindow == key(reading, window) { history(reading, window, now: now) }
         }
         if let extras = reading.extras { note(LimitsPresentation.extrasText(extras)) }
         if reading.isStale {
@@ -59,6 +66,27 @@ struct LimitsSectionView: View {
           .buttonStyle(.borderless)
           .font(.caption)
       }
+    }
+  }
+
+  private func key(_ reading: LimitReading, _ window: LimitWindow) -> String {
+    "\(reading.id)/\(window.id)"
+  }
+
+  private func toggle(_ reading: LimitReading, _ window: LimitWindow) {
+    let key = key(reading, window)
+    expandedWindow = expandedWindow == key ? nil : key
+  }
+
+  @ViewBuilder
+  private func history(_ reading: LimitReading, _ window: LimitWindow, now: Date) -> some View {
+    let length = Double(window.windowMinutes ?? 10080) * 60
+    let samples = limits.history(
+      for: reading, window: window, since: now.addingTimeInterval(-length))
+    if samples.count < 2 {
+      note("Not enough history yet")
+    } else {
+      LimitBurndownChart(samples: samples, longestGap: limits.longestHistoryGap)
     }
   }
 

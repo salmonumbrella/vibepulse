@@ -186,6 +186,7 @@ final class AppModel: ObservableObject {
       statusMessage = "Database unavailable. Running without persistence."
     }
     refreshService = UsageRefreshService(fetcher: fetcher, store: combinedStore)
+    self.limits.historyStore = combinedStore
     nonAutomatedRefreshService = UsageRefreshService(fetcher: fetcher, store: nonAutomatedStore)
     timeZoneObserver = NotificationCenter.default.addObserver(
       forName: .NSSystemTimeZoneDidChange,

@@ -1184,6 +1184,22 @@ final class UsageStore: @unchecked Sendable {
       );
       """
 
+    // Limits cannot be fetched again later, so nothing that clears spend may touch this table.
+    let createQuotaSamples = """
+      CREATE TABLE IF NOT EXISTS quota_samples (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          account_key TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          window_id TEXT NOT NULL,
+          window_minutes INTEGER,
+          resets_at REAL,
+          used_percent REAL NOT NULL,
+          recorded_at REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_quota_samples_window
+      ON quota_samples (account_key, window_id, recorded_at);
+      """
+
     let createMachineSamples = """
       CREATE TABLE IF NOT EXISTS machine_samples (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1201,6 +1217,7 @@ final class UsageStore: @unchecked Sendable {
       ON machine_samples (date_key, tool, machine_name);
       """
 
+    try execute(createQuotaSamples)
     try execute(createSamples)
     try execute(createDaily)
     try execute(createSamplesIndex)
@@ -1799,5 +1816,88 @@ final class UsageStore: @unchecked Sendable {
       return true
     }
     return false
+  }
+}
+
+extension UsageStore {
+  /// Returns whether the sample was worth saving.
+  @discardableResult
+  func saveQuotaSample(_ sample: QuotaSample) throws -> Bool {
+    try queue.sync {
+      let last = try quotaSamples(
+        accountKey: sample.accountKey, windowID: sample.windowID, since: .distantPast,
+        newestOnly: true
+      ).first
+      guard LimitHistory.shouldSave(sample, after: last) else { return false }
+      try withStatement(
+        """
+        INSERT INTO quota_samples
+          (account_key, provider, window_id, window_minutes, resets_at, used_percent, recorded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+        """
+      ) { statement in
+        bindText(statement, index: 1, value: sample.accountKey)
+        bindText(statement, index: 2, value: sample.providerID)
+        bindText(statement, index: 3, value: sample.windowID)
+        // An unbound parameter is NULL.
+        if let minutes = sample.windowMinutes { sqlite3_bind_int64(statement, 4, Int64(minutes)) }
+        if let reset = sample.resetsAt {
+          sqlite3_bind_double(statement, 5, reset.timeIntervalSince1970)
+        }
+        sqlite3_bind_double(statement, 6, sample.usedPercent)
+        sqlite3_bind_double(statement, 7, sample.recordedAt.timeIntervalSince1970)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+          throw StoreError.executeFailed(errorMessage)
+        }
+      }
+      try withStatement("DELETE FROM quota_samples WHERE recorded_at < ?;") { statement in
+        let oldest = sample.recordedAt.addingTimeInterval(-LimitHistory.retention)
+        sqlite3_bind_double(statement, 1, oldest.timeIntervalSince1970)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+          throw StoreError.executeFailed(errorMessage)
+        }
+      }
+      return true
+    }
+  }
+
+  func fetchQuotaSamples(accountKey: String, windowID: String, since: Date) throws -> [QuotaSample]
+  {
+    try queue.sync {
+      try quotaSamples(accountKey: accountKey, windowID: windowID, since: since, newestOnly: false)
+    }
+  }
+
+  private func quotaSamples(
+    accountKey: String, windowID: String, since: Date, newestOnly: Bool
+  ) throws -> [QuotaSample] {
+    try withStatement(
+      """
+      SELECT provider, window_minutes, resets_at, used_percent, recorded_at FROM quota_samples
+      WHERE account_key = ? AND window_id = ? AND recorded_at >= ?
+      ORDER BY recorded_at \(newestOnly ? "DESC LIMIT 1" : "ASC");
+      """
+    ) { statement in
+      bindText(statement, index: 1, value: accountKey)
+      bindText(statement, index: 2, value: windowID)
+      sqlite3_bind_double(statement, 3, since.timeIntervalSince1970)
+      func isNull(_ column: Int32) -> Bool { sqlite3_column_type(statement, column) == SQLITE_NULL }
+      func date(_ column: Int32) -> Date {
+        Date(timeIntervalSince1970: sqlite3_column_double(statement, column))
+      }
+      var samples: [QuotaSample] = []
+      while sqlite3_step(statement) == SQLITE_ROW {
+        samples.append(
+          QuotaSample(
+            accountKey: accountKey,
+            providerID: sqlite3_column_text(statement, 0).map { String(cString: $0) } ?? "",
+            windowID: windowID,
+            windowMinutes: isNull(1) ? nil : Int(sqlite3_column_int64(statement, 1)),
+            resetsAt: isNull(2) ? nil : date(2),
+            usedPercent: sqlite3_column_double(statement, 3),
+            recordedAt: date(4)))
+      }
+      return samples
+    }
   }
 }
