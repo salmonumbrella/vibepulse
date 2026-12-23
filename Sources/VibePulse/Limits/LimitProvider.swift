@@ -12,7 +12,7 @@ struct LimitProvider: Identifiable, Sendable {
   /// other, so one provider can never stop the rest.
   let read: @Sendable (LimitRequest) -> [LimitResult]
 
-  static let all: [LimitProvider] = [.codex]
+  static let all: [LimitProvider] = [.codex, .claude]
 }
 
 extension LimitProvider {

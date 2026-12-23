@@ -272,49 +272,16 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   private func runCommand(_ arguments: [String], agentsviewPath: String) throws -> Data {
     let (executableURL, resolvedArguments) =
       try resolveCommand(arguments: arguments, agentsviewPath: agentsviewPath)
-    let process = Process()
-    process.executableURL = executableURL
-    process.arguments = resolvedArguments
-    process.environment = buildEnvironment()
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
-    try process.run()
-
-    // Drain both pipes concurrently. Reading stdout to EOF before stderr
-    // deadlocks once the child writes more than the pipe buffer (~64 KB on
-    // macOS) to stderr — agentsview's full-resync progress output after a
-    // dataVersion bump exceeds that and would otherwise hang the refresh
-    // until the app is relaunched.
-    var data = Data()
-    var errorData = Data()
-    let group = DispatchGroup()
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-      group.leave()
-    }
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-      group.leave()
-    }
-    group.wait()
-    process.waitUntilExit()
-
-    guard process.terminationStatus == 0 else {
-      let output = String(data: data, encoding: .utf8) ?? ""
-      let errorOutput = String(data: errorData, encoding: .utf8) ?? ""
-      let combined =
-        [output, errorOutput].filter { !$0.isEmpty }
+    let output = try ProcessRunner.run(
+      executable: executableURL, arguments: resolvedArguments, environment: buildEnvironment())
+    guard output.status == 0 else {
+      let combined = [output.stdout, output.stderr]
+        .map { String(data: $0, encoding: .utf8) ?? "" }
+        .filter { !$0.isEmpty }
         .joined(separator: "\n")
       throw FetchError.commandFailed(combined)
     }
-
-    return data
+    return output.stdout
   }
 
   private func resolveCommand(
