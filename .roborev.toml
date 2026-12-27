@@ -3,8 +3,9 @@ VibePulse is a single-user macOS 13+ menu bar app (SwiftUI, SwiftPM, no Xcode pr
 token spend from agentsview. It gets usage either by running the local `agentsview usage daily
 --format json` CLI or, when the user sets a server URL in Settings, from an `agentsview pg serve`
 instance's `/api/v1/usage/summary` and `/api/v1/machines` routes. It caches results in two local
-SQLite files under ~/Library/Application Support/VibePulse/ (combined and non-automated usage) and
-updates itself through Sparkle. It has no analytics or telemetry. docs/design/ describes the
+SQLite files under ~/Library/Application Support/VibePulse/ (combined and non-automated usage), saves
+its last spend and limit results there as two JSON files for the vibepulse-export helper, and updates
+itself through Sparkle. It has no analytics or telemetry. docs/design/ describes the
 current behavior; check it before calling a documented choice a defect.
 
 Where input comes from:
@@ -48,7 +49,18 @@ Subscription limits (docs/design/subscription-limits.md):
   providers or spend. A LimitProvider and a UsageAgent are never matched by name.
 - Missing usage is never shown as 0% or 100%. A failed read keeps the last numbers with their age;
   numbers from before a reset are not shown.
-- Limit readings are kept in memory only.
+- The latest limit readings are saved only in limits-export.json. Turning a provider off, signing out
+  or a reading with no limits removes them.
+
+Export (README.md, "Export for other tools"):
+- vibepulse-export only validates and prints the saved JSON. It must never open the app, use the
+  network, run a tool, or read SQLite, preferences or a login.
+- Both files are mode 0600 and replaced atomically and independently. They must never hold URLs,
+  machine names, credentials, email addresses, organizations or error text.
+- Spend comes only from a report the running app has just read, never from stored rows. Unpriced or
+  missing usage is null, never 0. Spend from another source or time zone must not be published, and
+  the helper refuses spend saved in a time zone other than the current one.
+- The app bundle is packaged outside this repository, including copying and signing the helper.
 
 Updates (docs/design/sparkle-auto-updates.md):
 - `swift run` builds have no Info.plist, so the updater is intentionally unavailable there.

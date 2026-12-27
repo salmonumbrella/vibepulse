@@ -107,12 +107,40 @@ Select **1 Year** to import older history and show monthly totals. The first loa
   <img src="docs/screenshots/vibepulse_30day.png" width="364" alt="30-day view with daily totals for each agent">
 </p>
 
+## Export for other tools
+
+`vibepulse-export` is a separate command-line helper that prints what VibePulse last read, as JSON:
+
+```bash
+vibepulse-export spend --json
+vibepulse-export limits --json
+```
+
+- **Spend** is today's estimated cost for each enabled agent, using the app's current source and automated-session setting. A cost is `null` when any usage that day has no known price.
+- **Limits** are the readings for the providers turned on under Subscription Limits, with the percentage used, window length, and reset time. After a failed refresh, the last reading is marked `stale`.
+
+The helper only reads files the app saved. It never opens the app, contacts a provider, runs agentsview, or reads the usage databases. Refresh once in a VibePulse build that includes the export before using it.
+
+Exit code 0 means one JSON document was printed. Exit code 3 means nothing has been published yet. Any other code is an error, with nothing on standard output. Times are Unix seconds. Check `observedAt` and `refreshSeconds` for age, and drop spend once `dayEnd` passes. If the Mac's time zone has changed since the spend was saved, the helper refuses to print it, even while VibePulse is closed.
+
+To build the helper from a checkout:
+
+```bash
+swift build -c release --product vibepulse-export
+echo "$(swift build -c release --show-bin-path)/vibepulse-export"
+```
+
+Give the printed absolute path to the tool that reads the export. Never substitute the `VibePulse` app executable, which opens the app.
+
+App bundles are packaged outside this repository. To include the helper, the packager should build this product, copy it to `VibePulse.app/Contents/Helpers/vibepulse-export`, and sign it before signing and notarizing the app. If your copy of the app has no file there, build the helper as above.
+
 ## Security & privacy
 
 - All usage data stays local on your machine.
 - Usage databases live in `~/Library/Application Support/VibePulse/`: `vibepulse.sqlite` holds combined usage and `vibepulse-non-automated.sqlite` holds usage without automation.
+- The same folder holds `spend-export.json` and `limits-export.json`, the last results for `vibepulse-export`. Only your user account can read them. They contain no credentials, email addresses, organization or machine names, server URLs, or error text. Accounts appear only as random IDs.
 - VibePulse has no analytics or telemetry.
-- With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. Readings stay in memory and are not saved.
+- With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. The latest readings are saved for export and removed when you turn the provider off or VibePulse finds it signed out.
 - It runs an aggregate agentsview usage report to discover agents, then filtered per-agent reports to store their usage. Server connections fetch both combined and non-automated reports; the local CLI supplies only combined usage. Normal refreshes cover 30 days; year imports cover the last 12 calendar months. Reports come from the configured server when present, otherwise from the local CLI. The Machine view uses labels from the CLI report or the configured server to show names instead of installation IDs.
 
 ## Troubleshooting
@@ -126,7 +154,7 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 ## Local development
 
 ```bash
-swift run
+swift run VibePulse
 ```
 
 ## License
