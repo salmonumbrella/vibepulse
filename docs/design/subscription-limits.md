@@ -80,7 +80,8 @@ exception is an account that is signed out or reports no limits, because the
 numbers may belong to the account used before it. Numbers older than 10 minutes
 show the time they were read. Turning a provider off stops its command and
 forgets its numbers. The menu keeps readings in memory and asks again after
-launch, which takes a second or two.
+launch, which takes a second or two. The [exported file](#exporting-the-limits)
+outlives the app, so it can hold readings the menu does not show.
 
 ## Exporting the limits
 
@@ -92,13 +93,21 @@ open the menu bar app whatever arguments they are given.
 
 - The file is readable only by its owner and replaced atomically. Spend has its
   own file, so neither can block or remove the other.
-- Each reading has its provider, windows, and the time it was read. After a
-  failed refresh, the kept reading is marked `stale`.
+- Each reading has its provider, windows, and the time its numbers date from.
+  After a failed refresh, the kept reading is marked `stale`.
+- After a restart, a saved reading is kept only if it is valid, its provider is
+  still on, and its `accountKey` matches the one VibePulse has stored. If the
+  first refresh fails, that reading stays in the file as `stale`.
+- A window's percentage no longer applies once `resetsAt` passes, whatever
+  `stale` says. The helper still prints it, so the consumer must ignore it.
+- Usage above 100% is exported as 100.
 - Turning a provider off, signing out, or a reading with no limits removes that
   provider from the file.
 - `accountKey` is a random ID, replaced when VibePulse sees the account change,
   sign out, or be removed. A provider that does not identify its account can
   switch accounts unnoticed.
-- The file holds no login, email address, organization, or error text.
+- VibePulse writes no login, account details, or error text to the file. Window
+  names can include model or limit names supplied by the provider's tool, which
+  VibePulse does not check for personal text.
 
 The README covers [building and packaging the helper](../../README.md#export-for-other-tools).

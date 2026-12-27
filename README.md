@@ -109,15 +109,15 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 
 ## Export for other tools
 
-`vibepulse-export` is a separate command-line helper that prints what VibePulse last read, as JSON:
+`vibepulse-export` is a separate command-line helper that prints the last results VibePulse published, as JSON:
 
 ```bash
 vibepulse-export spend --json
 vibepulse-export limits --json
 ```
 
-- **Spend** is today's estimated cost for each enabled agent, using the app's current source and automated-session setting. A cost is `null` when any usage that day has no known price.
-- **Limits** are the readings for the providers turned on under Subscription Limits, with the percentage used, window length, and reset time. After a failed refresh, the last reading is marked `stale`.
+- **Spend** is today's estimated cost for each enabled agent, using the app's current source and automated-session setting. A cost is `null`, meaning unknown, when today's usage could not be read, any of it is unpriced or the report does not show how it was priced, or the report has no row for today, even if the agent was idle. Only a `0` means zero; never treat `null` as zero.
+- **Limits** are the readings for the providers turned on under Subscription Limits, with the percentage used (at most 100), window length, and reset time. After a failed refresh, the last reading is marked `stale`. Ignore a window's percentage once its `resetsAt` has passed, whatever `stale` says.
 
 The helper only reads files the app saved. It never opens the app, contacts a provider, runs agentsview, or reads the usage databases. Refresh once in a VibePulse build that includes the export before using it.
 
@@ -138,9 +138,9 @@ App bundles are packaged outside this repository. To include the helper, the pac
 
 - All usage data stays local on your machine.
 - Usage databases live in `~/Library/Application Support/VibePulse/`: `vibepulse.sqlite` holds combined usage and `vibepulse-non-automated.sqlite` holds usage without automation.
-- The same folder holds `spend-export.json` and `limits-export.json`, the last results for `vibepulse-export`. Only your user account can read them. They contain no credentials, email addresses, organization or machine names, server URLs, or error text. Accounts appear only as random IDs.
+- The same folder holds `spend-export.json` and `limits-export.json`, the last results for `vibepulse-export`. Only your user account can read them. VibePulse writes no login, account details, machine labels, server URL, or error text to them; an account appears only as a random ID. Agent names and limit window names are included, and can contain text supplied by agentsview or the provider's tool.
 - VibePulse has no analytics or telemetry.
-- With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. The latest readings are saved for export and removed when you turn the provider off or VibePulse finds it signed out.
+- With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. The latest readings are saved for export, kept when VibePulse quits, and removed when you turn the provider off or VibePulse finds it signed out.
 - It runs an aggregate agentsview usage report to discover agents, then filtered per-agent reports to store their usage. Server connections fetch both combined and non-automated reports; the local CLI supplies only combined usage. Normal refreshes cover 30 days; year imports cover the last 12 calendar months. Reports come from the configured server when present, otherwise from the local CLI. The Machine view uses labels from the CLI report or the configured server to show names instead of installation IDs.
 
 ## Troubleshooting
