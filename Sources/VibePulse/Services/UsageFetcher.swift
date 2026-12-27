@@ -499,13 +499,10 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     }
     if row["modelsUsed"] != nil && !(row["modelsUsed"] is [String]) { return false }
     var names = Set(row["modelsUsed"] as? [String] ?? [])
-    var seen = Set<String>()
     let breakdowns = row["modelBreakdowns"] as? [[String: Any]] ?? []
     for breakdown in breakdowns {
       if breakdown["unpriced"] as? Bool == true { return false }
-      guard let name = breakdown["modelName"] as? String, seen.insert(name).inserted else {
-        return false
-      }
+      guard let name = breakdown["modelName"] as? String else { return false }
       if hasNoTokens(breakdown) && parseNumber(breakdown["cost"]) == 0 && models[name] == nil {
         continue
       }
@@ -518,8 +515,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       else { return false }
       return resolutions.allSatisfy {
         $0["cost_source"] as? String == "reported"
-          || ($0["matched_pattern"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty == false
+          || ($0["matched_pattern"] as? String)?.isEmpty == false
       }
     }
   }
