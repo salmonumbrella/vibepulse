@@ -121,7 +121,7 @@ vibepulse-export limits --json
 
 The helper only reads files the app saved. It never opens the app, contacts a provider, runs agentsview, or reads the usage databases. Refresh once in a VibePulse build that includes the export before using it.
 
-Exit code 0 means one JSON document was printed. Exit code 3 means nothing has been published yet. Any other code is an error, with nothing on standard output. Times are Unix seconds. Check `observedAt` and `refreshSeconds` for age, and drop spend once `dayEnd` passes. If the Mac's time zone has changed since the spend was saved, the helper refuses to print it, even while VibePulse is closed.
+Exit code 0 means one JSON document was printed. Exit code 3 means there is no result to print: nothing has been published, or the Mac's time zone has changed since the spend was saved. Any other code is an error, with nothing on standard output. Times are Unix seconds. Check `observedAt` and `refreshSeconds` for age, and drop spend once `dayEnd` passes. The helper checks the time zone itself, so it refuses old spend even while VibePulse is closed.
 
 To build the helper from a checkout:
 
