@@ -54,6 +54,7 @@ struct LimitReading: Equatable, Sendable {
   let windows: [LimitWindow]
   /// When the provider reported these numbers, which can be earlier than when they were read.
   let asOf: Date
+  var accountID: String?
 }
 
 enum LimitForecast: Equatable {

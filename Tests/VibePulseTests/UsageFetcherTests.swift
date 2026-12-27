@@ -3,6 +3,65 @@ import XCTest
 @testable import VibePulse
 
 final class UsageFetcherTests: XCTestCase {
+  func testExportRequiresPricingForEveryModelWithTokens() throws {
+    let noTokens = #""inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0"#
+    let matched = #"{"matched_pattern":"model-*"}"#
+    let reported = #"{"cost_source":"reported","matched_pattern":null}"#
+    func parse(_ resolutions: String, _ cost: String, _ fields: String) throws -> DailyTotal {
+      let json = """
+        {"pricing":{"models":{"model":{"resolutions":[\(resolutions)]}}},
+         "daily":[{"date":"2026-01-01","totalCost":\(cost),\(fields)}]}
+        """
+      return try XCTUnwrap(UsageFetcher.parseDailyTotals(data: Data(json.utf8)).first)
+    }
+    let used = #""modelsUsed":["model"]"#
+    XCTAssertTrue(try parse(reported, "0", used).isPriced)
+    XCTAssertTrue(try parse("", "0", noTokens).isPriced)
+    XCTAssertFalse(try parse("", "0", used).isPriced)
+    XCTAssertFalse(try parse(#"{"matched_pattern":" "}"#, "0", used).isPriced)
+    XCTAssertFalse(try parse(matched, "2", #""modelsUsed":["model","missing"]"#).isPriced)
+    for invalidCost in ["-1", #"{"microdollars":true}"#] {
+      XCTAssertFalse(try parse(matched, invalidCost, used).isPriced, invalidCost)
+    }
+    let partial = try parse(matched + ",{}", "4", used)
+    XCTAssertFalse(partial.isPriced)
+    XCTAssertEqual(partial.cost, 4)
+    let breakdown = """
+      "modelBreakdowns":[{"modelName":"model","cost":2,"inputTokens":3},
+                         {"modelName":"unused","cost":0,\(noTokens)}]
+      """
+    XCTAssertTrue(try parse(matched, #"{"microdollars":2000000}"#, breakdown).isPriced)
+    let explicit = #""modelsUsed":["model","unused"],"# + breakdown
+    let subtotal = try parse(matched, "2", explicit)
+    XCTAssertFalse(subtotal.isPriced)
+    XCTAssertEqual(subtotal.cost, 2)
+    let legacy = Data(#"[{"date":"2026-01-01","totalCost":0}]"#.utf8)
+    XCTAssertEqual(try UsageFetcher.parseDailyTotals(data: legacy).first?.isPriced, false)
+  }
+
+  func testExportHonorsUnpricedMarkersOnlyOnTheAffectedDay() throws {
+    let json = """
+      {"pricing":{"models":{
+        "a":{"resolutions":[{"matched_pattern":"a"}]},
+        "b":{"resolutions":[{"cost_source":"reported"}]},
+        "c":{"resolutions":[{"matched_pattern":null}]}}},
+       "daily":[
+        {"date":"2026-01-01","totalCost":0,"modelsUsed":["b"],"unpricedModels":["b"]},
+        {"date":"2026-01-02","totalCost":4,"modelBreakdowns":[
+          {"modelName":"a","inputTokens":5,"cost":4},
+          {"modelName":"b","inputTokens":3,"cost":0,"unpriced":true}]},
+        {"date":"2026-01-03","totalCost":0,"modelsUsed":["b"]},
+        {"date":"2026-01-04","totalCost":2,"modelBreakdowns":[
+          {"modelName":"a","inputTokens":3,"cost":2},
+          {"modelName":"c","inputTokens":0,"outputTokens":0,"cacheCreationTokens":0,
+           "cacheReadTokens":0,"cost":0}]}
+       ]}
+      """
+    let totals = try UsageFetcher.parseDailyTotals(data: Data(json.utf8))
+    XCTAssertEqual(totals.map(\.cost), [0, 4, 0, 2])
+    XCTAssertEqual(totals.map(\.isPriced), [false, false, true, false])
+  }
+
   func testFindsMiseShimBeforeStandaloneBinaryWithoutShellPath() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }

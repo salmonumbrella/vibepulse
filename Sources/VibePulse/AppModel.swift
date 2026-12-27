@@ -1,5 +1,6 @@
 import Foundation
 import ServiceManagement
+import UsageExport
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -74,6 +75,7 @@ final class AppModel: ObservableObject {
       guard includeAutomatedSessions != oldValue else { return }
       defaults.set(includeAutomatedSessions, forKey: DefaultsKey.includeAutomatedSessions)
       reloadFromStoreIfTimezoneReady()
+      publishSpend()
     }
   }
   /// The local CLI always includes automated sessions, whatever was chosen for a server.
@@ -89,10 +91,13 @@ final class AppModel: ObservableObject {
     didSet {
       defaults.set(refreshInterval.rawValue, forKey: DefaultsKey.refreshInterval)
       scheduleTimer()
+      if spendByScope[effectiveIncludeAutomated] != nil { publishSpend() }
     }
   }
 
   let limits: LimitsModel
+  private let exports: ExportFiles?
+  private var spendByScope: [Bool: Spend] = [:]
   private let defaults: UserDefaults
   private let serverTokens: ServerTokenStoring
   private let agentPreferences: AgentPreferences
@@ -132,6 +137,7 @@ final class AppModel: ObservableObject {
 
   init(
     defaults: UserDefaults = .standard,
+    exports: ExportFiles? = nil,
     store suppliedStore: UsageStore? = nil,
     nonAutomatedStore suppliedNonAutomatedStore: UsageStore? = nil,
     serverTokens: ServerTokenStoring = KeychainServerTokens(),
@@ -141,7 +147,8 @@ final class AppModel: ObservableObject {
     }
   ) {
     self.defaults = defaults
-    limits = LimitsModel(defaults: defaults)
+    self.exports = exports
+    limits = LimitsModel(defaults: defaults, exports: exports)
     self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher
@@ -238,6 +245,8 @@ final class AppModel: ObservableObject {
         for: initialContext.timeZone.identifier)
     {
       reloadFromStore(context: initialContext)
+    } else {
+      exports?.remove(.spend)
     }
     scheduleTimer()
     refreshNow()
@@ -456,6 +465,10 @@ final class AppModel: ObservableObject {
         }
         failedScopeReason = reason
       }
+      if exports != nil {
+        recordSpend(try? report.get(), context: scopeContext)
+        publishSpend()
+      }
     }
     if !succeeded.isEmpty {
       let keptAgents = succeeded.count < scopes.count ? previousAgents : []
@@ -463,7 +476,10 @@ final class AppModel: ObservableObject {
       let agentsChanged = discoveredAgents != agents
       discoveredAgents = agents
       agentPreferences.saveDiscoveredAgents(discoveredAgents)
-      if agentsChanged { reloadFromStore(context: UsageDateContext()) }
+      if agentsChanged {
+        reloadFromStore(context: UsageDateContext())
+        publishSpend()
+      }
     }
     statusMessage = errors.isEmpty ? nil : errors.joined(separator: " | ")
     if errors.isEmpty { lastUpdated = context.now }
@@ -544,6 +560,8 @@ final class AppModel: ObservableObject {
   }
 
   private func clearPublishedUsage() {
+    spendByScope.removeAll()
+    exports?.remove(.spend)
     menuTotalText = Formatters.currencyString(0)
     cumulativeSeries = []
     dailySeries = []
@@ -595,6 +613,7 @@ final class AppModel: ObservableObject {
       disabledAgentIDs.insert(agent.rawValue)
     }
     agentPreferences.saveDisabledAgentIDs(disabledAgentIDs)
+    publishSpend()
     reloadFromStoreIfTimezoneReady()
   }
 
@@ -832,10 +851,56 @@ final class AppModel: ObservableObject {
     }
   }
 
+  private var intervalSeconds: Int { max(60, refreshInterval.seconds) }
+
+  // Only this refresh can supply amounts. Stored chart totals have no pricing evidence.
+  private func recordSpend(_ result: UsageRefreshResult?, context: UsageDateContext) {
+    let scope = context.includeAutomated
+    let previous = spendByScope[scope]
+    guard result != nil || previous?.day == context.todayKey else {
+      spendByScope[scope] = nil
+      return
+    }
+    let now = Int(context.now.timeIntervalSince1970)
+    let agents = discoveredAgents.map { agent in
+      let read =
+        result.map { $0.discoveredAgents.contains(agent) && !$0.failedAgents.contains(agent) }
+        ?? false
+      let last =
+        previous?.day == context.todayKey
+        ? previous?.agents.first { $0.id == agent.rawValue }?.observedAt : nil
+      return Spend.Agent(
+        id: agent.rawValue, label: agent.displayName,
+        cost: result?.pricedToday[agent], observedAt: read ? now : last)
+    }
+    spendByScope[scope] = Spend(
+      refreshSeconds: intervalSeconds, day: context.todayKey,
+      timeZone: context.timeZone.identifier,
+      dayEnd: Int(context.startOfNextDay.timeIntervalSince1970),
+      scope: context.serverURL.isEmpty ? "local" : "server", includeAutomated: scope,
+      agents: agents, observedAt: agents.compactMap(\.observedAt).max() ?? now)
+  }
+
+  private func publishSpend() {
+    guard let exports else { return }
+    guard var spend = spendByScope[effectiveIncludeAutomated] else {
+      exports.remove(.spend)
+      return
+    }
+    let byID = Dictionary(uniqueKeysWithValues: spend.agents.map { ($0.id, $0) })
+    spend.agents = activeTools.map { agent in
+      byID[agent.rawValue]
+        ?? Spend.Agent(id: agent.rawValue, label: agent.displayName, cost: nil, observedAt: nil)
+    }
+    spend.refreshSeconds = intervalSeconds
+    spend.observedAt = spend.agents.compactMap(\.observedAt).max() ?? spend.observedAt
+    exports.publish(spend, as: .spend)
+  }
+
   private func scheduleTimer() {
     timer?.cancel()
     let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .background))
-    let intervalSeconds = max(60, refreshInterval.seconds)
+    limits.refreshSeconds = intervalSeconds
     timer.schedule(
       deadline: .now() + .seconds(intervalSeconds), repeating: .seconds(intervalSeconds))
     timer.setEventHandler { [weak self] in

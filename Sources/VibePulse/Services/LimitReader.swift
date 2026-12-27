@@ -160,8 +160,10 @@ enum LimitReader {
         duration: duration,
         resetsAt: limit.resetsAt.flatMap(date(fromISO8601:)))
     }
-    return try reading(
+    var result = try reading(
       windows, asOf: Date(timeIntervalSince1970: cache.fetchedAtMs / 1000), provider: .claude)
+    result.accountID = account
+    return result
   }
 
   // MARK: Codex

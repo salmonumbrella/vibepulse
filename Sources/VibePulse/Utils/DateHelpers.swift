@@ -1,4 +1,5 @@
 import Foundation
+import UsageExport
 
 struct UsageDateContext: Sendable {
   let now: Date
@@ -28,9 +29,7 @@ struct UsageDateContext: Sendable {
     calendar.timeZone = capturedTimeZone
     let startOfToday = calendar.startOfDay(for: now)
     guard
-      let startOfNextDay = calendar.date(
-        byAdding: .day,
-        value: 1, to: startOfToday),
+      let startOfNextDay = calendar.startOfNextDay(after: startOfToday),
       let recentWindowStart = calendar.date(
         byAdding: .day,
         value: -29, to: startOfToday),

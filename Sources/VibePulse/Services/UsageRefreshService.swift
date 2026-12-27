@@ -2,6 +2,7 @@ import Foundation
 
 struct UsageRefreshResult: Sendable {
   let discoveredAgents: [UsageAgent]
+  let pricedToday: [UsageAgent: Double]
   let importErrors: [String]
   let failedAgents: [UsageAgent]
   let machineLabels: MachineLabels?
@@ -40,6 +41,7 @@ final class UsageRefreshService: @unchecked Sendable {
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 2
     queue.addOperations(reports, waitUntilFinished: true)
+    var pricedToday: [UsageAgent: Double] = [:]
     var errors: [String] = []
     var failedAgents: [UsageAgent] = []
 
@@ -75,6 +77,7 @@ final class UsageRefreshService: @unchecked Sendable {
               recordedAt: context.now,
               dateContext: context)
           }
+          if todayTotal.isPriced { pricedToday[agent] = todayTotal.cost }
         } else {
           try store.deleteCurrentDaySamples(for: agent, using: context)
         }
@@ -86,6 +89,7 @@ final class UsageRefreshService: @unchecked Sendable {
 
     return UsageRefreshResult(
       discoveredAgents: Array(Set(agents + retainedAgents)).sorted(),
+      pricedToday: pricedToday,
       importErrors: errors,
       failedAgents: failedAgents,
       machineLabels: machineLabels)

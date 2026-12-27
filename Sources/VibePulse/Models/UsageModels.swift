@@ -201,6 +201,7 @@ struct DailyMachineBreakdown {
 }
 
 struct DailyTotal {
+  let isPriced: Bool
   let dateKey: String
   let cost: Double
   let modelBreakdowns: [DailyModelBreakdown]?
@@ -210,8 +211,10 @@ struct DailyTotal {
     dateKey: String,
     cost: Double,
     modelBreakdowns: [DailyModelBreakdown]? = nil,
-    machineBreakdowns: [DailyMachineBreakdown]? = nil
+    machineBreakdowns: [DailyMachineBreakdown]? = nil,
+    isPriced: Bool = false
   ) {
+    self.isPriced = isPriced
     self.dateKey = dateKey
     self.cost = cost
     self.modelBreakdowns = modelBreakdowns
