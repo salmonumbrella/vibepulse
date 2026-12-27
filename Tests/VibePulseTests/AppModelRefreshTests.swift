@@ -637,6 +637,29 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testSpendExportSurvivesIntervalChangeBeforeFirstRead() async throws {
+    let files = temporaryExports()
+    let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
+    func launch() throws -> AppModel {
+      AppModel(
+        defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
+        serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
+    }
+    func interval() throws -> Int {
+      var data = Data()
+      XCTAssertEqual(files.run(["spend", "--json"]) { data = $0 }, 0)
+      return try JSONDecoder().decode(Spend.self, from: data).refreshSeconds
+    }
+    await finishRefresh(try launch())
+    let model = try launch()
+    let previous = try interval()
+    model.refreshInterval = .fiveMinutes
+    XCTAssertEqual(try interval(), previous)
+    await finishRefresh(model)
+    XCTAssertEqual(try interval(), 300)
+  }
+
+  @MainActor
   func testSpendExportInvalidatesPendingSourceOrZoneChangeBeforeRefresh() async throws {
     for sourceChanged in [true, false] {
       let files = temporaryExports()

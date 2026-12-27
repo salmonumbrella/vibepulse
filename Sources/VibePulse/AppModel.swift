@@ -91,7 +91,7 @@ final class AppModel: ObservableObject {
     didSet {
       defaults.set(refreshInterval.rawValue, forKey: DefaultsKey.refreshInterval)
       scheduleTimer()
-      publishSpend()
+      if spendByScope[effectiveIncludeAutomated] != nil { publishSpend() }
     }
   }
 
