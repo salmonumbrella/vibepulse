@@ -116,7 +116,7 @@ vibepulse-export spend --json
 vibepulse-export limits --json
 ```
 
-- **Spend** is today's estimated cost for each enabled agent, using the app's current source and automated-session setting. A cost is `null`, meaning unknown, when today's usage could not be read, any of it is unpriced or the report does not show how it was priced, or the report has no row for today, even if the agent was idle. Only a `0` means zero; never treat `null` as zero.
+- **Spend** is today's estimated cost for each enabled agent, using the app's current source and automated-session setting. A cost is `null`, meaning unknown, when today's usage could not be read, any of it is unpriced or the report does not show how it was priced, or the report has no row for today, even if the agent was idle. Pricing is checked for each model across the whole report, so earlier unpriced use of a model used today also makes today's cost `null`. An enabled agent is listed only once VibePulse has found positive-cost usage for it, so treat a missing agent's spend as unknown. Only a `0` means zero, so never treat `null` or a missing agent as zero. If the first refresh after VibePulse reopens fails, there may be no spend to export until a refresh succeeds.
 - **Limits** are the readings for the providers turned on under Subscription Limits, with the percentage used (at most 100), window length, and reset time. After a failed refresh, the last reading is marked `stale`. Ignore a window's percentage once its `resetsAt` has passed, whatever `stale` says.
 
 The helper only reads files the app saved. It never opens the app, contacts a provider, runs agentsview, or reads the usage databases. Refresh once in a VibePulse build that includes the export before using it.
