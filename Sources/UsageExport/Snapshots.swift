@@ -1,5 +1,11 @@
 import Foundation
 
+extension Calendar {
+  package func startOfNextDay(after dayStart: Date) -> Date? {
+    date(byAdding: .day, value: 1, to: dayStart).map { startOfDay(for: $0) }
+  }
+}
+
 // Contract fields that can be null must still be present.
 @propertyWrapper
 package struct Nullable<Value: Codable>: Codable {
@@ -52,7 +58,7 @@ package struct Spend: Codable {
     let date = Date(timeIntervalSince1970: Double(observedAt))
     let start = calendar.startOfDay(for: date)
     guard
-      calendar.date(byAdding: .day, value: 1, to: start)?.timeIntervalSince1970 == Double(dayEnd)
+      calendar.startOfNextDay(after: start)?.timeIntervalSince1970 == Double(dayEnd)
     else { return false }
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -88,7 +94,7 @@ package struct Limits: Codable {
     package let provider: String
     package let accountKey: UUID
     package let observedAt: Int
-    package let stale: Bool
+    package var stale: Bool
     package let windows: [Window]
 
     package init(

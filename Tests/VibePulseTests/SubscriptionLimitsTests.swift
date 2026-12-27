@@ -302,6 +302,56 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   @MainActor
+  func testLimitsExportCapsExhaustedWindow() async throws {
+    let files = temporaryExports()
+    let tool = FakeLimitTool([.success(reading(used: 105))])
+    let model = LimitsModel(defaults: try makeDefaults(), exports: files, read: tool.read)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    XCTAssertEqual(model.readings[.codex]?.windows.first?.usedPercent, 105)
+    XCTAssertEqual(try exportedLimits(files).first?.windows.first?.usedPercent, 100)
+  }
+
+  @MainActor
+  func testLimitsExportSurvivesRestartOnlyForMatchingEnabledAccounts() async throws {
+    let files = temporaryExports()
+    let defaults = try makeDefaults()
+    let tool = FakeLimitTool([
+      .success(reading(used: 42)), .failure(LimitReader.ReadError.failed("offline")),
+      .failure(LimitReader.ReadError.signedOut("gone")),
+    ])
+    let first = LimitsModel(defaults: defaults, exports: files, read: tool.read)
+    first.setProvider(.claude, enabled: true)
+    await settled(first) { $0.readings[.claude] != nil }
+    let original = try XCTUnwrap(exportedLimits(files).first)
+    let disabled = Limits.Reading(
+      provider: "codex", accountKey: UUID(), observedAt: original.observedAt,
+      stale: false, windows: original.windows)
+    defaults.set(["key": disabled.accountKey.uuidString], forKey: "limitExport.codex")
+    let mismatched = Limits.Reading(
+      provider: "antigravity", accountKey: UUID(), observedAt: original.observedAt,
+      stale: false, windows: original.windows)
+    defaults.set(["key": UUID().uuidString], forKey: "limitExport.antigravity")
+    defaults.set(["claude", "antigravity"], forKey: "limitProviders")
+    files.publish(
+      Limits(refreshSeconds: 60, readings: [original, disabled, mismatched]), as: .limits)
+    let restarted = LimitsModel(defaults: defaults, exports: files, read: tool.read)
+    restarted.refreshSeconds = 300
+    XCTAssertEqual(try exportedLimits(files).map(\.provider), ["claude"])
+    XCTAssertEqual(try exportedLimits(files).first?.stale, false)
+    restarted.setProvider(.antigravity, enabled: false)
+    await settled(restarted) { $0.errors[.claude] != nil }
+    XCTAssertTrue(restarted.readings.isEmpty)
+    let stale = try XCTUnwrap(exportedLimits(files).first)
+    XCTAssertEqual(stale.accountKey, original.accountKey)
+    XCTAssertEqual(stale.observedAt, original.observedAt)
+    XCTAssertTrue(stale.stale)
+    restarted.refresh(now: now.addingTimeInterval(120))
+    await settled(restarted) { $0.errors[.claude] == "gone" }
+    XCTAssertTrue(try exportedLimits(files).isEmpty)
+  }
+
+  @MainActor
   func testLimitsExportRotatesKeysAndDropsRemovedReadings() async throws {
     let files = temporaryExports()
     let first = try LimitReader.parseClaudeConfig(claudeConfig(cachedFor: "me"))
@@ -313,13 +363,7 @@ final class SubscriptionLimitsTests: XCTestCase {
     ])
     let model = LimitsModel(defaults: try makeDefaults(), exports: files, read: tool.read)
     func read() throws -> [Limits.Reading] {
-      var data = Data()
-      XCTAssertEqual(files.run(["limits", "--json"]) { data = $0 }, 0)
-      let text = String(decoding: data, as: UTF8.self)
-      for secret in ["private-other", "offline", "accountID", "gone"] {
-        XCTAssertFalse(text.contains(secret))
-      }
-      return try JSONDecoder().decode(Limits.self, from: data).readings
+      try exportedLimits(files)
     }
     model.setProvider(.claude, enabled: true)
     await settled(model) { $0.readings[.claude] != nil }
@@ -345,6 +389,16 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   // MARK: Helpers
+
+  private func exportedLimits(_ files: ExportFiles) throws -> [Limits.Reading] {
+    var data = Data()
+    XCTAssertEqual(files.run(["limits", "--json"]) { data = $0 }, 0)
+    let text = String(decoding: data, as: UTF8.self)
+    for secret in ["private-other", "offline", "accountID", "gone"] {
+      XCTAssertFalse(text.contains(secret))
+    }
+    return try JSONDecoder().decode(Limits.self, from: data).readings
+  }
 
   private func window(used: Double, resetsIn: TimeInterval) -> LimitWindow {
     LimitWindow(

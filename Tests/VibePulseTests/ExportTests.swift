@@ -12,6 +12,22 @@ extension XCTestCase {
 }
 
 final class ExportTests: XCTestCase {
+  func testDayEndsAtMidnightAfterSkippedMidnight() throws {
+    let files = temporaryExports()
+    let zone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+    let iso = ISO8601DateFormatter()
+    let context = UsageDateContext(
+      now: try XCTUnwrap(iso.date(from: "2024-09-08T16:00:00Z")), timeZone: zone)
+    let midnight = try XCTUnwrap(iso.date(from: "2024-09-09T03:00:00Z"))
+    XCTAssertEqual(context.startOfNextDay, midnight)
+    let spend = Spend(
+      refreshSeconds: 60, day: context.todayKey, timeZone: zone.identifier,
+      dayEnd: Int(midnight.timeIntervalSince1970), scope: "local", includeAutomated: false,
+      agents: [], observedAt: Int(context.now.timeIntervalSince1970))
+    files.publish(spend, as: .spend)
+    XCTAssertEqual(files.run(["spend", "--json"], zone: zone) { _ in }, 0)
+  }
+
   func testExportCommandsValidateIndependentPrivateFiles() throws {
     let files = temporaryExports()
     let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))

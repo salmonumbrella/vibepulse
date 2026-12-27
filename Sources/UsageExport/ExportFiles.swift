@@ -34,24 +34,28 @@ package struct ExportFiles {
     }
   }
 
+  package func readLimits() throws -> Limits {
+    let limits = try JSONDecoder().decode(Limits.self, from: Data(contentsOf: url(.limits)))
+    guard limits.valid else { throw CocoaError(.fileReadCorruptFile) }
+    return limits
+  }
+
   package func run(_ arguments: [String], zone: TimeZone = .current, output: (Data) -> Void)
     -> Int32
   {
     guard arguments.count == 2, arguments[1] == "--json", let kind = Kind(rawValue: arguments[0])
     else { return 2 }
     do {
-      let data = try Data(contentsOf: url(kind))
       // Re-encode only contract fields, even if the file contains extra keys.
       switch kind {
       case .spend:
+        let data = try Data(contentsOf: url(kind))
         let spend = try JSONDecoder().decode(Spend.self, from: data)
         guard spend.timeZone == zone.identifier else { return 3 }
         guard spend.valid(in: zone) else { return 1 }
         output(try JSONEncoder().encode(spend))
       case .limits:
-        let limits = try JSONDecoder().decode(Limits.self, from: data)
-        guard limits.valid else { return 1 }
-        output(try JSONEncoder().encode(limits))
+        output(try JSONEncoder().encode(readLimits()))
       }
       return 0
     } catch CocoaError.fileReadNoSuchFile {

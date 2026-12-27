@@ -18,7 +18,7 @@ final class LimitsModel: ObservableObject {
 
   private let exports: ExportFiles?
   var refreshSeconds = 60 {
-    didSet { if !readings.isEmpty { publish() } }
+    didSet { publish(updatingInterval: true) }
   }
   private let defaults: UserDefaults
   private let read: Read
@@ -75,14 +75,27 @@ final class LimitsModel: ObservableObject {
     return key
   }
 
-  private func publish() {
+  private func publish(updatingInterval: Bool = false) {
     guard let exports else { return }
+    let saved = try? exports.readLimits()
+    if updatingInterval && readings.isEmpty && saved == nil { return }
     let results = LimitProvider.allCases.compactMap { provider -> Limits.Reading? in
-      guard let reading = readings[provider] else { return nil }
+      guard enabledProviders.contains(provider) else { return nil }
+      guard let reading = readings[provider] else {
+        // A restart clears the menu, but the export can still hold this account's last reading.
+        let slot = defaults.dictionary(forKey: "limitExport.\(provider.rawValue)")
+        guard let key = slot?["key"] as? String,
+          var previous = saved?.readings.first(where: {
+            $0.provider == provider.rawValue && $0.accountKey.uuidString == key
+          })
+        else { return nil }
+        if errors[provider] != nil { previous.stale = true }
+        return previous
+      }
       let windows = reading.windows.compactMap { window -> Limits.Window? in
-        guard !window.name.isEmpty, (0...100).contains(window.usedPercent) else { return nil }
+        guard !window.name.isEmpty, window.usedPercent.isFinite else { return nil }
         return Limits.Window(
-          name: window.name, usedPercent: window.usedPercent,
+          name: window.name, usedPercent: min(max(window.usedPercent, 0), 100),
           windowMinutes: window.duration.flatMap {
             $0 >= 60 ? Int(exactly: ($0 / 60).rounded()) : nil
           },
