@@ -29,6 +29,10 @@ final class UsageFetcherTests: XCTestCase {
                          {"modelName":"unused","cost":0,\(noTokens)}]
       """
     XCTAssertTrue(try parse(matched, #"{"microdollars":2000000}"#, breakdown).isPriced)
+    let explicit = #""modelsUsed":["model","unused"],"# + breakdown
+    let subtotal = try parse(matched, "2", explicit)
+    XCTAssertFalse(subtotal.isPriced)
+    XCTAssertEqual(subtotal.cost, 2)
     let legacy = Data(#"[{"date":"2026-01-01","totalCost":0}]"#.utf8)
     XCTAssertEqual(try UsageFetcher.parseDailyTotals(data: legacy).first?.isPriced, false)
   }

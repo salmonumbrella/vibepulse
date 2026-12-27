@@ -507,10 +507,9 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
         return false
       }
       if hasNoTokens(breakdown) && parseNumber(breakdown["cost"]) == 0 && models[name] == nil {
-        names.remove(name)
-      } else {
-        names.insert(name)
+        continue
       }
+      names.insert(name)
     }
     if names.isEmpty { return hasNoTokens(row) && amount == 0 }
     return names.allSatisfy { name in
