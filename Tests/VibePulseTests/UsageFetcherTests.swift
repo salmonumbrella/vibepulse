@@ -33,6 +33,24 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertEqual(try UsageFetcher.parseDailyTotals(data: legacy).first?.isPriced, false)
   }
 
+  func testExportHonorsUnpricedMarkersOnlyOnTheAffectedDay() throws {
+    let json = """
+      {"pricing":{"models":{
+        "a":{"resolutions":[{"matched_pattern":"a"}]},
+        "b":{"resolutions":[{"cost_source":"reported"}]}}},
+       "daily":[
+        {"date":"2026-01-01","totalCost":0,"modelsUsed":["b"],"unpricedModels":["b"]},
+        {"date":"2026-01-02","totalCost":4,"modelBreakdowns":[
+          {"modelName":"a","inputTokens":5,"cost":4},
+          {"modelName":"b","inputTokens":3,"cost":0,"unpriced":true}]},
+        {"date":"2026-01-03","totalCost":0,"modelsUsed":["b"]}
+       ]}
+      """
+    let totals = try UsageFetcher.parseDailyTotals(data: Data(json.utf8))
+    XCTAssertEqual(totals.map(\.cost), [0, 4, 0])
+    XCTAssertEqual(totals.map(\.isPriced), [false, false, true])
+  }
+
   func testFindsMiseShimBeforeStandaloneBinaryWithoutShellPath() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }

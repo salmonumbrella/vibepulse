@@ -485,6 +485,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   // Pricing provenance covers the whole report. Check every resolution for each
   // model used today, even if another model accounts for a positive subtotal.
   private static func isPriced(_ row: [String: Any], models: [String: [String: Any]]?) -> Bool {
+    if let unpriced = row["unpricedModels"] as? [String], !unpriced.isEmpty { return false }
     let money = row["totalCost"] as? [String: Any]
     guard let models, let amount = (money?["microdollars"] ?? row["totalCost"]) as? NSNumber,
       CFGetTypeID(amount) != CFBooleanGetTypeID()
@@ -501,6 +502,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     var seen = Set<String>()
     let breakdowns = row["modelBreakdowns"] as? [[String: Any]] ?? []
     for breakdown in breakdowns {
+      if breakdown["unpriced"] as? Bool == true { return false }
       guard let name = breakdown["modelName"] as? String, seen.insert(name).inserted else {
         return false
       }
