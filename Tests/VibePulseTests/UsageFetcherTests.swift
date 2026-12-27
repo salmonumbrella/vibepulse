@@ -18,6 +18,7 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertTrue(try parse(reported, "0", used).isPriced)
     XCTAssertTrue(try parse("", "0", noTokens).isPriced)
     XCTAssertFalse(try parse("", "0", used).isPriced)
+    XCTAssertFalse(try parse(#"{"matched_pattern":" "}"#, "0", used).isPriced)
     XCTAssertFalse(try parse(matched, "2", #""modelsUsed":["model","missing"]"#).isPriced)
     XCTAssertFalse(try parse(matched, "-1", used).isPriced)
     XCTAssertFalse(try parse(matched, #"{"microdollars":true}"#, used).isPriced)

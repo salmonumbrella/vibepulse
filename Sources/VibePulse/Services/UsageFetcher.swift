@@ -515,7 +515,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       else { return false }
       return resolutions.allSatisfy {
         $0["cost_source"] as? String == "reported"
-          || ($0["matched_pattern"] as? String)?.isEmpty == false
+          || ($0["matched_pattern"] as? String)?.contains { !$0.isWhitespace } == true
       }
     }
   }
