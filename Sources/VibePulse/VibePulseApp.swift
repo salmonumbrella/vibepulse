@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
+import UsageExport
 
 @main
 struct VibePulseApp: App {
-  @StateObject private var model = AppModel()
+  @StateObject private var model = AppModel(exports: .standard)
   @StateObject private var updaterController = UpdaterController()
 
   init() {

@@ -160,7 +160,7 @@ final class UsageRefreshServiceTests: XCTestCase {
     let fetcher = StubUsageFetcher(
       discoveredAgents: [agent],
       totalsByAgent: [
-        agent: [DailyTotal(dateKey: "2026-07-16", cost: 2)]
+        agent: [DailyTotal(dateKey: "2026-07-16", cost: 2, isPriced: true)]
       ])
     let store = try UsageStore(path: ":memory:")
     try store.insertSample(
@@ -183,6 +183,7 @@ final class UsageRefreshServiceTests: XCTestCase {
     let result = try service.refresh(context: context)
 
     XCTAssertEqual(result.importErrors, [])
+    XCTAssertTrue(result.pricedToday.isEmpty)
     XCTAssertTrue(
       store.fetchSamples(tool: agent, from: context.startOfToday, to: context.now).isEmpty)
     XCTAssertTrue(
@@ -200,7 +201,7 @@ final class UsageRefreshServiceTests: XCTestCase {
     let successful = UsageAgent("successful-agent")
     let fetcher = StubUsageFetcher(
       discoveredAgents: [failed, successful],
-      totalsByAgent: [successful: [DailyTotal(dateKey: "2026-07-17", cost: 3)]],
+      totalsByAgent: [successful: [DailyTotal(dateKey: "2026-07-17", cost: 3, isPriced: true)]],
       failingAgents: [failed])
     let store = try UsageStore(path: ":memory:")
     let service = UsageRefreshService(fetcher: fetcher, store: store)
@@ -208,6 +209,7 @@ final class UsageRefreshServiceTests: XCTestCase {
 
     let result = try service.refresh(context: context)
 
+    XCTAssertEqual(result.pricedToday, [successful: 3])
     XCTAssertEqual(fetcher.requestedAgents.sorted(), [failed, successful])
     XCTAssertEqual(store.dailyTotal(for: "2026-07-17", tool: successful), 3)
     XCTAssertEqual(result.importErrors.count, 1)

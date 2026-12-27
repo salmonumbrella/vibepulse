@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "VibePulse", targets: ["VibePulse"]),
+        .executable(name: "vibepulse-export", targets: ["vibepulse-export"]),
     ],
     dependencies: [
         .package(
@@ -14,9 +15,12 @@ let package = Package(
         ),
     ],
     targets: [
+        .target(name: "UsageExport"),
+        .executableTarget(name: "vibepulse-export", dependencies: ["UsageExport"]),
         .executableTarget(
             name: "VibePulse",
             dependencies: [
+                "UsageExport",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/VibePulse",
@@ -26,7 +30,7 @@ let package = Package(
         ),
         .testTarget(
             name: "VibePulseTests",
-            dependencies: ["VibePulse"],
+            dependencies: ["VibePulse", "UsageExport"],
             path: "Tests/VibePulseTests"
         ),
     ]

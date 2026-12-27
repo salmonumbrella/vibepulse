@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import UsageExport
 
 final class UsageStore: @unchecked Sendable {
   enum StoreError: LocalizedError {
@@ -20,10 +21,7 @@ final class UsageStore: @unchecked Sendable {
   private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
   static func defaultStore(includeAutomated: Bool = true) throws -> UsageStore {
-    let baseURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-      .first
-    let appSupport = baseURL?.appendingPathComponent("VibePulse", isDirectory: true)
-    if let appSupport {
+    if let appSupport = ExportFiles.standard?.directory {
       try FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
       let filename = includeAutomated ? "vibepulse.sqlite" : "vibepulse-non-automated.sqlite"
       let dbURL = appSupport.appendingPathComponent(filename)

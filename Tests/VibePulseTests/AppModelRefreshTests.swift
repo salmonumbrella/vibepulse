@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UsageExport
 import XCTest
 
 @testable import VibePulse
@@ -582,6 +583,80 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testSpendExportUsesOnlyNewReportsForTheVisibleScope() async throws {
+    let files = temporaryExports()
+    let defaults = try makeDefaults(serverURL: "https://example.com", includeAutomated: false)
+    let context = UsageDateContext()
+    defaults.set(context.timeZone.identifier, forKey: "lastUsageTimeZone")
+    let store = try UsageStore(path: ":memory:")
+    try store.replaceDailyTotals(
+      tool: .codex, totals: [DailyTotal(dateKey: context.todayKey, cost: 0)],
+      dateContext: context)
+    let fetcher = ScopedUsageFetcher(agents: [.codex, .pi])
+    let model = AppModel(
+      defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
+      nonAutomatedStore: store, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+      typingPause: {})
+    func read() throws -> Spend {
+      var data = Data()
+      XCTAssertEqual(files.run(["spend", "--json"]) { data = $0 }, 0)
+      XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("example.com"))
+      return try JSONDecoder().decode(Spend.self, from: data)
+    }
+    XCTAssertEqual(files.run(["spend", "--json"]) { _ in XCTFail() }, 3)
+    await finishRefresh(model)
+    model.setAgent(.pi, enabled: false)
+    model.refreshInterval = .fiveMinutes
+    let spend = try read()
+    XCTAssertEqual(spend.scope, "server")
+    XCTAssertFalse(spend.includeAutomated)
+    XCTAssertEqual(spend.refreshSeconds, 300)
+    XCTAssertEqual(spend.agents.map(\.cost), [10])
+    model.includeAutomatedSessions = true
+    XCTAssertEqual(try read().agents.map(\.cost), [100])
+    fetcher.setFailing(false)
+    model.refreshNow()
+    await finishRefresh(model)
+    model.includeAutomatedSessions = false
+    XCTAssertNil(try read().agents.first?.cost)
+    XCTAssertEqual(try read().agents.first?.observedAt, spend.observedAt)
+
+    model.agentsviewServerURL = ""
+    XCTAssertEqual(files.run(["spend", "--json"]) { _ in XCTFail() }, 3)
+    await finishRefresh(model)
+    XCTAssertEqual(try read().scope, "local")
+    XCTAssertTrue(try read().includeAutomated)
+    let yesterday = context.startOfToday.addingTimeInterval(-1)
+    model.refreshNow(now: yesterday)
+    await finishRefresh(model)
+    XCTAssertEqual(try read().dayEnd, Int(context.startOfToday.timeIntervalSince1970))
+    XCTAssertEqual(try read().day, UsageDateContext(now: yesterday).todayKey)
+    model.refreshNow(now: context.now)
+    await finishRefresh(model)
+    XCTAssertEqual(try read().day, context.todayKey)
+  }
+
+  @MainActor
+  func testSpendExportInvalidatesPendingSourceOrZoneChangeBeforeRefresh() async throws {
+    for sourceChanged in [true, false] {
+      let files = temporaryExports()
+      let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
+      defaults.set(sourceChanged, forKey: "usageSourceNeedsInvalidation")
+      defaults.set(
+        sourceChanged ? TimeZone.current.identifier : "old-zone", forKey: "lastUsageTimeZone")
+      let file = files.directory.appendingPathComponent("spend-export.json")
+      files.publish(["old": 0], as: .spend)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+      let model = AppModel(
+        defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
+        serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
+      XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+      await finishRefresh(model)
+      XCTAssertEqual(files.run(["spend", "--json"]) { _ in }, 0)
+    }
+  }
+
+  @MainActor
   private func makeDefaults(serverURL: String, includeAutomated: Bool) throws -> UserDefaults {
     let suite = "VibePulseTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -763,6 +838,6 @@ private final class ScopedUsageFetcher: UsageFetching, @unchecked Sendable {
     }
     pause?()
     let cost = (tool == .codex ? 10.0 : 5.0) * (context.includeAutomated ? 10 : 1)
-    return [DailyTotal(dateKey: context.todayKey, cost: cost)]
+    return [DailyTotal(dateKey: context.todayKey, cost: cost, isPriced: true)]
   }
 }

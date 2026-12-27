@@ -3,6 +3,36 @@ import XCTest
 @testable import VibePulse
 
 final class UsageFetcherTests: XCTestCase {
+  func testExportRequiresPricingForEveryModelWithTokens() throws {
+    let noTokens = #""inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0"#
+    let matched = #"{"matched_pattern":"model-*"}"#
+    let reported = #"{"cost_source":"reported","matched_pattern":null}"#
+    func parse(_ resolutions: String, _ cost: String, _ fields: String) throws -> DailyTotal {
+      let json = """
+        {"pricing":{"models":{"model":{"resolutions":[\(resolutions)]}}},
+         "daily":[{"date":"2026-01-01","totalCost":\(cost),\(fields)}]}
+        """
+      return try XCTUnwrap(UsageFetcher.parseDailyTotals(data: Data(json.utf8)).first)
+    }
+    let used = #""modelsUsed":["model"]"#
+    XCTAssertTrue(try parse(reported, "0", used).isPriced)
+    XCTAssertTrue(try parse("", "0", noTokens).isPriced)
+    XCTAssertFalse(try parse("", "0", used).isPriced)
+    XCTAssertFalse(try parse(matched, "2", #""modelsUsed":["model","missing"]"#).isPriced)
+    XCTAssertFalse(try parse(matched, "-1", used).isPriced)
+    XCTAssertFalse(try parse(matched, #"{"microdollars":true}"#, used).isPriced)
+    let partial = try parse(matched + ",{}", "4", used)
+    XCTAssertFalse(partial.isPriced)
+    XCTAssertEqual(partial.cost, 4)
+    let breakdown = """
+      "modelBreakdowns":[{"modelName":"model","cost":2,"inputTokens":3},
+                         {"modelName":"unused","cost":0,\(noTokens)}]
+      """
+    XCTAssertTrue(try parse(matched, #"{"microdollars":2000000}"#, breakdown).isPriced)
+    let legacy = Data(#"[{"date":"2026-01-01","totalCost":0}]"#.utf8)
+    XCTAssertEqual(try UsageFetcher.parseDailyTotals(data: legacy).first?.isPriced, false)
+  }
+
   func testFindsMiseShimBeforeStandaloneBinaryWithoutShellPath() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }

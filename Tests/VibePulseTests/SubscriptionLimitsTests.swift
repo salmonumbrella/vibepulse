@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UsageExport
 import XCTest
 import os
 
@@ -298,6 +299,49 @@ final class SubscriptionLimitsTests: XCTestCase {
 
     XCTAssertEqual(shown, [new])
     withExtendedLifetime(subscription) {}
+  }
+
+  @MainActor
+  func testLimitsExportRotatesKeysAndDropsRemovedReadings() async throws {
+    let files = temporaryExports()
+    let first = try LimitReader.parseClaudeConfig(claudeConfig(cachedFor: "me"))
+    var other = first
+    other.accountID = "private-other"
+    let tool = FakeLimitTool([
+      .success(first), .failure(LimitReader.ReadError.failed("offline")),
+      .success(other), .failure(LimitReader.ReadError.signedOut("gone")), .success(other),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), exports: files, read: tool.read)
+    func read() throws -> [Limits.Reading] {
+      var data = Data()
+      XCTAssertEqual(files.run(["limits", "--json"]) { data = $0 }, 0)
+      let text = String(decoding: data, as: UTF8.self)
+      for secret in ["private-other", "offline", "accountID", "gone"] {
+        XCTAssertFalse(text.contains(secret))
+      }
+      return try JSONDecoder().decode(Limits.self, from: data).readings
+    }
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.readings[.claude] != nil }
+    let original = try XCTUnwrap(read().first)
+    XCTAssertEqual(original.windows.first?.windowMinutes, 300)
+    XCTAssertEqual(original.observedAt, 1_800_000_000)
+    model.refresh(now: now)
+    await settled(model) { $0.errors[.claude] != nil }
+    XCTAssertEqual(try read().first?.accountKey, original.accountKey)
+    XCTAssertEqual(try read().first?.stale, true)
+    model.refresh(now: now.addingTimeInterval(120))
+    await settled(model) { $0.errors[.claude] == nil }
+    let changed = try XCTUnwrap(read().first)
+    XCTAssertNotEqual(changed.accountKey, original.accountKey)
+    model.refresh(now: now.addingTimeInterval(240))
+    await settled(model) { $0.readings[.claude] == nil }
+    XCTAssertTrue(try read().isEmpty)
+    model.refresh(now: now.addingTimeInterval(360))
+    await settled(model) { $0.readings[.claude] != nil }
+    XCTAssertNotEqual(try read().first?.accountKey, changed.accountKey)
+    model.setProvider(.claude, enabled: false)
+    XCTAssertTrue(try read().isEmpty)
   }
 
   // MARK: Helpers

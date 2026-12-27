@@ -457,6 +457,8 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       throw FetchError.invalidOutput
     }
 
+    let pricing = (json as? [String: Any])?["pricing"] as? [String: Any]
+    let models = pricing?["models"] as? [String: [String: Any]]
     var totals: [DailyTotal] = []
     for rawRow in dailyRows {
       guard
@@ -474,9 +476,51 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
           dateKey: dateKey,
           cost: cost,
           modelBreakdowns: modelBreakdowns,
-          machineBreakdowns: machineBreakdowns))
+          machineBreakdowns: machineBreakdowns,
+          isPriced: cost >= 0 && isPriced(row, models: models)))
     }
     return totals
+  }
+
+  // Pricing provenance covers the whole report. Check every resolution for each
+  // model used today, even if another model accounts for a positive subtotal.
+  private static func isPriced(_ row: [String: Any], models: [String: [String: Any]]?) -> Bool {
+    let money = row["totalCost"] as? [String: Any]
+    guard let models, let amount = (money?["microdollars"] ?? row["totalCost"]) as? NSNumber,
+      CFGetTypeID(amount) != CFBooleanGetTypeID()
+    else { return false }
+
+    func hasNoTokens(_ item: [String: Any]) -> Bool {
+      ["inputTokens", "outputTokens", "cacheCreationTokens", "cacheReadTokens"].allSatisfy {
+        guard let count = item[$0] as? NSNumber else { return false }
+        return CFGetTypeID(count) != CFBooleanGetTypeID() && count == 0
+      }
+    }
+    if row["modelsUsed"] != nil && !(row["modelsUsed"] is [String]) { return false }
+    var names = Set(row["modelsUsed"] as? [String] ?? [])
+    var seen = Set<String>()
+    let breakdowns = row["modelBreakdowns"] as? [[String: Any]] ?? []
+    for breakdown in breakdowns {
+      guard let name = breakdown["modelName"] as? String, seen.insert(name).inserted else {
+        return false
+      }
+      if hasNoTokens(breakdown) && parseNumber(breakdown["cost"]) == 0 {
+        names.remove(name)
+      } else {
+        names.insert(name)
+      }
+    }
+    if names.isEmpty { return hasNoTokens(row) && amount == 0 }
+    return names.allSatisfy { name in
+      guard let resolutions = models[name]?["resolutions"] as? [[String: Any]],
+        !resolutions.isEmpty
+      else { return false }
+      return resolutions.allSatisfy {
+        $0["cost_source"] as? String == "reported"
+          || ($0["matched_pattern"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty == false
+      }
+    }
   }
 
   private static func parseModelBreakdowns(_ value: Any?) throws -> [DailyModelBreakdown]? {
