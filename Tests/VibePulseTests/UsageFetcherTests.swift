@@ -37,18 +37,23 @@ final class UsageFetcherTests: XCTestCase {
     let json = """
       {"pricing":{"models":{
         "a":{"resolutions":[{"matched_pattern":"a"}]},
-        "b":{"resolutions":[{"cost_source":"reported"}]}}},
+        "b":{"resolutions":[{"cost_source":"reported"}]},
+        "c":{"resolutions":[{"matched_pattern":null}]}}},
        "daily":[
         {"date":"2026-01-01","totalCost":0,"modelsUsed":["b"],"unpricedModels":["b"]},
         {"date":"2026-01-02","totalCost":4,"modelBreakdowns":[
           {"modelName":"a","inputTokens":5,"cost":4},
           {"modelName":"b","inputTokens":3,"cost":0,"unpriced":true}]},
-        {"date":"2026-01-03","totalCost":0,"modelsUsed":["b"]}
+        {"date":"2026-01-03","totalCost":0,"modelsUsed":["b"]},
+        {"date":"2026-01-04","totalCost":2,"modelsUsed":["a","c"],"modelBreakdowns":[
+          {"modelName":"a","inputTokens":3,"cost":2},
+          {"modelName":"c","inputTokens":0,"outputTokens":0,"cacheCreationTokens":0,
+           "cacheReadTokens":0,"cost":0}]}
        ]}
       """
     let totals = try UsageFetcher.parseDailyTotals(data: Data(json.utf8))
-    XCTAssertEqual(totals.map(\.cost), [0, 4, 0])
-    XCTAssertEqual(totals.map(\.isPriced), [false, false, true])
+    XCTAssertEqual(totals.map(\.cost), [0, 4, 0, 2])
+    XCTAssertEqual(totals.map(\.isPriced), [false, false, true, false])
   }
 
   func testFindsMiseShimBeforeStandaloneBinaryWithoutShellPath() throws {

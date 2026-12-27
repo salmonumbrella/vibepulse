@@ -506,7 +506,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       guard let name = breakdown["modelName"] as? String, seen.insert(name).inserted else {
         return false
       }
-      if hasNoTokens(breakdown) && parseNumber(breakdown["cost"]) == 0 {
+      if hasNoTokens(breakdown) && parseNumber(breakdown["cost"]) == 0 && models[name] == nil {
         names.remove(name)
       } else {
         names.insert(name)
