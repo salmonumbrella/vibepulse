@@ -309,7 +309,9 @@ final class SubscriptionLimitsTests: XCTestCase {
     model.setProvider(.codex, enabled: true)
     await settled(model) { $0.readings[.codex] != nil }
     XCTAssertEqual(model.readings[.codex]?.windows.first?.usedPercent, 105)
-    XCTAssertEqual(try exportedLimits(files).first?.windows.first?.usedPercent, 100)
+    let exported = try XCTUnwrap(exportedLimits(files).first)
+    XCTAssertEqual(exported.provider, "codex")
+    XCTAssertEqual(exported.windows.first?.usedPercent, 100)
   }
 
   @MainActor
@@ -337,8 +339,10 @@ final class SubscriptionLimitsTests: XCTestCase {
       Limits(refreshSeconds: 60, readings: [original, disabled, mismatched]), as: .limits)
     let restarted = LimitsModel(defaults: defaults, exports: files, read: tool.read)
     restarted.refreshSeconds = 300
-    XCTAssertEqual(try exportedLimits(files).map(\.provider), ["claude"])
-    XCTAssertEqual(try exportedLimits(files).first?.stale, false)
+    let restored = try exportedLimits(files)
+    XCTAssertEqual(restored.map(\.provider), ["claude"])
+    XCTAssertEqual(restored.first?.accountKey, original.accountKey)
+    XCTAssertEqual(restored.first?.stale, false)
     restarted.setProvider(.antigravity, enabled: false)
     await settled(restarted) { $0.errors[.claude] != nil }
     XCTAssertTrue(restarted.readings.isEmpty)
@@ -383,7 +387,8 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertTrue(try read().isEmpty)
     model.refresh(now: now.addingTimeInterval(360))
     await settled(model) { $0.readings[.claude] != nil }
-    XCTAssertNotEqual(try read().first?.accountKey, changed.accountKey)
+    let signedIn = try XCTUnwrap(read().first)
+    XCTAssertNotEqual(signedIn.accountKey, changed.accountKey)
     model.setProvider(.claude, enabled: false)
     XCTAssertTrue(try read().isEmpty)
   }
@@ -393,9 +398,11 @@ final class SubscriptionLimitsTests: XCTestCase {
   private func exportedLimits(_ files: ExportFiles) throws -> [Limits.Reading] {
     var data = Data()
     XCTAssertEqual(files.run(["limits", "--json"]) { data = $0 }, 0)
-    let text = String(decoding: data, as: UTF8.self)
+    let file = files.directory.appendingPathComponent("limits-export.json")
+    let saved = try String(contentsOf: file, encoding: .utf8)
+    let output = String(decoding: data, as: UTF8.self)
     for secret in ["private-other", "offline", "accountID", "gone"] {
-      XCTAssertFalse(text.contains(secret))
+      XCTAssertFalse(saved.contains(secret) || output.contains(secret), secret)
     }
     return try JSONDecoder().decode(Limits.self, from: data).readings
   }

@@ -19,7 +19,6 @@ final class ExportTests: XCTestCase {
     let context = UsageDateContext(
       now: try XCTUnwrap(iso.date(from: "2024-09-08T16:00:00Z")), timeZone: zone)
     let midnight = try XCTUnwrap(iso.date(from: "2024-09-09T03:00:00Z"))
-    XCTAssertEqual(context.startOfNextDay, midnight)
     let spend = Spend(
       refreshSeconds: 60, day: context.todayKey, timeZone: zone.identifier,
       dayEnd: Int(midnight.timeIntervalSince1970), scope: "local", includeAutomated: false,
@@ -46,7 +45,10 @@ final class ExportTests: XCTestCase {
       refreshSeconds: 300, day: context.todayKey, timeZone: zone.identifier,
       dayEnd: Int(context.startOfNextDay.timeIntervalSince1970), scope: "local",
       includeAutomated: true,
-      agents: [.init(id: "pi", label: "Pi", cost: nil, observedAt: nil)], observedAt: observed)
+      agents: [
+        .init(id: "pi", label: "Pi", cost: nil, observedAt: nil),
+        .init(id: "codex", label: "Codex", cost: 3, observedAt: observed),
+      ], observedAt: observed)
     files.publish(spend, as: .spend)
     XCTAssertEqual(noOutput(args), 3)
     let file = files.directory.appendingPathComponent("spend-export.json")
@@ -57,7 +59,6 @@ final class ExportTests: XCTestCase {
     XCTAssertTrue(String(decoding: data, as: UTF8.self).contains(#""cost":null"#))
     files.publish(Limits(refreshSeconds: 60, readings: []), as: .limits)
     var mixedDays = spend
-    mixedDays.agents.append(.init(id: "codex", label: "Codex", cost: 3, observedAt: observed))
     mixedDays.agents.append(
       .init(id: "other", label: "Other", cost: 1, observedAt: observed - 86400))
     files.publish(mixedDays, as: .spend)
@@ -66,8 +67,7 @@ final class ExportTests: XCTestCase {
     for invalid in [
       text.replacingOccurrences(of: #""schemaVersion":1"#, with: #""schemaVersion":2"#),
       "invalid",
-      text
-        .replacingOccurrences(of: #""cost":null"#, with: #""cost":true"#),
+      text.replacingOccurrences(of: #""cost":3"#, with: #""cost":true"#),
     ] {
       try Data(invalid.utf8).write(to: file)
       XCTAssertEqual(noOutput(args, in: zone), 1)

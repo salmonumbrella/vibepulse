@@ -22,6 +22,12 @@ final class DateHelperTests: XCTestCase {
       context.startOfNextDay.timeIntervalSince(context.startOfToday),
       24 * 60 * 60,
       accuracy: 0.001)
+
+    let iso = ISO8601DateFormatter()
+    let skippedMidnight = UsageDateContext(
+      now: try XCTUnwrap(iso.date(from: "2024-09-08T16:00:00Z")),
+      timeZone: try XCTUnwrap(TimeZone(identifier: "America/Santiago")))
+    XCTAssertEqual(skippedMidnight.startOfNextDay, iso.date(from: "2024-09-09T03:00:00Z"))
   }
 
   func testDateKeyTracksSystemTimezoneChangesAfterFormatterInitialization() throws {

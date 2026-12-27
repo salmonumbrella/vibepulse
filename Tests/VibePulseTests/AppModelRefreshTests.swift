@@ -604,10 +604,13 @@ final class AppModelRefreshTests: XCTestCase {
       return try JSONDecoder().decode(Spend.self, from: data)
     }
     XCTAssertEqual(files.run(["spend", "--json"]) { _ in XCTFail() }, 3)
+    let firstRead = context.startOfToday.addingTimeInterval(3600)
+    model.refreshNow(now: firstRead)
     await finishRefresh(model)
     model.setAgent(.pi, enabled: false)
     model.refreshInterval = .fiveMinutes
     let spend = try read()
+    XCTAssertEqual(spend.observedAt, Int(firstRead.timeIntervalSince1970))
     XCTAssertEqual(spend.scope, "server")
     XCTAssertFalse(spend.includeAutomated)
     XCTAssertEqual(spend.refreshSeconds, 300)
@@ -615,7 +618,7 @@ final class AppModelRefreshTests: XCTestCase {
     model.includeAutomatedSessions = true
     XCTAssertEqual(try read().agents.map(\.cost), [100])
     fetcher.setFailing(false)
-    model.refreshNow()
+    model.refreshNow(now: firstRead.addingTimeInterval(120))
     await finishRefresh(model)
     model.includeAutomatedSessions = false
     XCTAssertNil(try read().agents.first?.cost)
@@ -631,7 +634,7 @@ final class AppModelRefreshTests: XCTestCase {
     await finishRefresh(model)
     XCTAssertEqual(try read().dayEnd, Int(context.startOfToday.timeIntervalSince1970))
     XCTAssertEqual(try read().day, UsageDateContext(now: yesterday).todayKey)
-    model.refreshNow(now: context.now)
+    model.refreshNow(now: context.startOfToday)
     await finishRefresh(model)
     XCTAssertEqual(try read().day, context.todayKey)
   }
@@ -640,18 +643,13 @@ final class AppModelRefreshTests: XCTestCase {
   func testSpendExportSurvivesIntervalChangeBeforeFirstRead() async throws {
     let files = temporaryExports()
     let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
-    func launch() throws -> AppModel {
-      AppModel(
-        defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
-        serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
-    }
     func interval() throws -> Int {
       var data = Data()
       XCTAssertEqual(files.run(["spend", "--json"]) { data = $0 }, 0)
       return try JSONDecoder().decode(Spend.self, from: data).refreshSeconds
     }
-    await finishRefresh(try launch())
-    let model = try launch()
+    await finishRefresh(try launch(defaults: defaults, files: files))
+    let model = try launch(defaults: defaults, files: files)
     let previous = try interval()
     model.refreshInterval = .fiveMinutes
     XCTAssertEqual(try interval(), previous)
@@ -664,19 +662,28 @@ final class AppModelRefreshTests: XCTestCase {
     for sourceChanged in [true, false] {
       let files = temporaryExports()
       let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
-      defaults.set(sourceChanged, forKey: "usageSourceNeedsInvalidation")
-      defaults.set(
-        sourceChanged ? TimeZone.current.identifier : "old-zone", forKey: "lastUsageTimeZone")
+      await finishRefresh(try launch(defaults: defaults, files: files))
+      XCTAssertEqual(files.run(["spend", "--json"]) { _ in }, 0)
+      if sourceChanged {
+        defaults.set(true, forKey: "usageSourceNeedsInvalidation")
+      } else {
+        let zone = TimeZone.current.identifier == "Asia/Tokyo" ? "Europe/Paris" : "Asia/Tokyo"
+        defaults.set(zone, forKey: "lastUsageTimeZone")
+        defaults.set(zone, forKey: "lastUsageInvalidatedTimeZone")
+      }
       let file = files.directory.appendingPathComponent("spend-export.json")
-      files.publish(["old": 0], as: .spend)
-      XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-      let model = AppModel(
-        defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
-        serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
+      let model = try launch(defaults: defaults, files: files)
       XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
       await finishRefresh(model)
       XCTAssertEqual(files.run(["spend", "--json"]) { _ in }, 0)
     }
+  }
+
+  @MainActor
+  private func launch(defaults: UserDefaults, files: ExportFiles) throws -> AppModel {
+    AppModel(
+      defaults: defaults, exports: files, store: try UsageStore(path: ":memory:"),
+      serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
   }
 
   @MainActor

@@ -20,8 +20,9 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertFalse(try parse("", "0", used).isPriced)
     XCTAssertFalse(try parse(#"{"matched_pattern":" "}"#, "0", used).isPriced)
     XCTAssertFalse(try parse(matched, "2", #""modelsUsed":["model","missing"]"#).isPriced)
-    XCTAssertFalse(try parse(matched, "-1", used).isPriced)
-    XCTAssertFalse(try parse(matched, #"{"microdollars":true}"#, used).isPriced)
+    for invalidCost in ["-1", #"{"microdollars":true}"#] {
+      XCTAssertFalse(try parse(matched, invalidCost, used).isPriced, invalidCost)
+    }
     let partial = try parse(matched + ",{}", "4", used)
     XCTAssertFalse(partial.isPriced)
     XCTAssertEqual(partial.cost, 4)
@@ -50,7 +51,7 @@ final class UsageFetcherTests: XCTestCase {
           {"modelName":"a","inputTokens":5,"cost":4},
           {"modelName":"b","inputTokens":3,"cost":0,"unpriced":true}]},
         {"date":"2026-01-03","totalCost":0,"modelsUsed":["b"]},
-        {"date":"2026-01-04","totalCost":2,"modelsUsed":["a","c"],"modelBreakdowns":[
+        {"date":"2026-01-04","totalCost":2,"modelBreakdowns":[
           {"modelName":"a","inputTokens":3,"cost":2},
           {"modelName":"c","inputTokens":0,"outputTokens":0,"cacheCreationTokens":0,
            "cacheReadTokens":0,"cost":0}]}
