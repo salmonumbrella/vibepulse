@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: codex/gpt-6, at: "2026-12-28T19:27:15Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:30:48Z" }
 ---
 
 # Subscription limits
@@ -68,6 +68,15 @@ ends short of the mark is being used too fast. Orange means the limit is
 projected to run out before it resets, and red means it is used up. The text says
 the same, so nothing depends on color alone. An untouched limit is one line
 without a bar.
+
+## Menu bar label
+
+Spend is the default. Settings can show the smallest percentage left instead,
+or show both. Pick a provider to consider only its windows. The label checks
+again every minute and falls back to spend when no eligible window remains.
+It skips disabled providers, failed reads, future timestamps, readings over
+10 minutes old and windows past their reset. The popover still shows the last
+reading with its age and any error.
 
 ## Refreshing and failures
 

@@ -19,6 +19,7 @@ struct VibePulseApp: App {
         .environmentObject(updaterController)
     } label: {
       MenuBarLabelView(
+        limits: model.limits,
         totalText: model.menuTotalText,
         updatePending: updaterController.pendingUpdate != nil
       )

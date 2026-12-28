@@ -9,6 +9,12 @@ final class LimitsModel: ObservableObject {
   /// The last good readings. A failed read keeps the old one unless the account changed.
   @Published private(set) var readings: [LimitProvider: LimitReading] = [:]
   @Published private(set) var errors: [LimitProvider: String] = [:]
+  @Published var menuBarMode: LimitMenuBarMode {
+    didSet { defaults.set(menuBarMode.rawValue, forKey: "limitMenuBarMode") }
+  }
+  @Published var menuBarProvider: LimitProvider? {
+    didSet { defaults.set(menuBarProvider?.rawValue, forKey: "limitMenuBarProvider") }
+  }
 
   // Every menu open asks for a refresh.
   private static let minimumSecondsBetweenReads: TimeInterval = 60
@@ -28,6 +34,9 @@ final class LimitsModel: ObservableObject {
   ) {
     self.defaults = defaults
     self.read = read
+    menuBarMode =
+      defaults.string(forKey: "limitMenuBarMode").flatMap(LimitMenuBarMode.init) ?? .spend
+    menuBarProvider = defaults.string(forKey: "limitMenuBarProvider").flatMap(LimitProvider.init)
     enabledProviders = Set(
       (defaults.stringArray(forKey: Self.enabledKey) ?? []).compactMap(LimitProvider.init))
   }

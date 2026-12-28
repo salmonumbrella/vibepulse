@@ -172,9 +172,13 @@ private struct LimitBar: View {
 enum LimitText {
   /// Rounded down, so "0% left" and "100% left" are never shown too early.
   static func left(_ percent: Double) -> String {
-    if percent > 0, percent < 1 { return "<1% left" }
+    "\(Self.percent(percent)) left"
+  }
+
+  static func percent(_ percent: Double) -> String {
+    if percent > 0, percent < 1 { return "<1%" }
     // Fractions such as 0.29 are a hair below the whole percent they stand for.
-    return "\(Int(percent + 0.000_001))% left"
+    return "\(Int(percent + 0.000_001))%"
   }
 
   /// The estimate stands out when the limit will not last. The color of the bar only repeats it.

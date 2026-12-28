@@ -362,6 +362,54 @@ final class SubscriptionLimitsTests: XCTestCase {
     withExtendedLifetime(subscription) {}
   }
 
+  @MainActor
+  func testMenuBarUsesTheTightestFreshWindowOrPinnedProvider() async throws {
+    let defaults = try makeDefaults()
+    let tool = FakeLimitTool([
+      .success(reading(used: 59)),
+      .success(
+        LimitReading(
+          windows: [window(used: 100, resetsIn: 0), window(used: 99.5, resetsIn: 60)], asOf: now)),
+    ])
+    let model = LimitsModel(defaults: defaults, read: tool.read)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.readings[.claude] != nil }
+
+    func label(_ seconds: TimeInterval = 0) -> String {
+      model.menuBarText(spend: "$12.40", now: now.addingTimeInterval(seconds))
+    }
+    XCTAssertEqual(label(), "$12.40")
+    model.menuBarMode = .limit
+    XCTAssertEqual(label(), "<1% left")
+    XCTAssertEqual(label(60), "41% left")
+    XCTAssertEqual(label(601), "$12.40")
+    XCTAssertEqual(label(-1), "$12.40")
+    model.menuBarMode = .both
+    model.menuBarProvider = .codex
+    XCTAssertEqual(label(), "$12.40 · 41%")
+    let reopened = LimitsModel(defaults: defaults, read: tool.read)
+    XCTAssertEqual(reopened.menuBarMode, .both)
+    XCTAssertEqual(reopened.menuBarProvider, .codex)
+    model.setProvider(.codex, enabled: false)
+    XCTAssertEqual(label(), "$12.40")
+  }
+
+  @MainActor
+  func testMenuBarOmitsLastGoodReadingAfterFailure() async throws {
+    let tool = FakeLimitTool([
+      .success(reading(used: 90)), .failure(LimitReader.ReadError.failed("offline")),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.menuBarMode = .limit
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    model.refresh(now: Date().addingTimeInterval(120))
+    await settled(model) { $0.errors[.codex] != nil }
+    XCTAssertEqual(model.menuBarText(spend: "$2", now: now), "$2")
+  }
+
   // MARK: Helpers
 
   private func window(used: Double, resetsIn: TimeInterval) -> LimitWindow {
