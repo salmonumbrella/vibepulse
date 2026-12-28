@@ -113,6 +113,7 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 - Usage databases live in `~/Library/Application Support/VibePulse/`: `vibepulse.sqlite` holds combined usage and `vibepulse-non-automated.sqlite` holds usage without automation.
 - VibePulse has no analytics or telemetry.
 - With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. Readings stay in memory and are not saved.
+- VibePulse checks the public status page for outages when you enable Codex or Claude Code, then at most once every five minutes while enabled. These requests include no account details, cookies or usage data.
 - It runs an aggregate agentsview usage report to discover agents, then filtered per-agent reports to store their usage. Server connections fetch both combined and non-automated reports; the local CLI supplies only combined usage. Normal refreshes cover 30 days; year imports cover the last 12 calendar months. Reports come from the configured server when present, otherwise from the local CLI. The Machine view uses labels from the CLI report or the configured server to show names instead of installation IDs.
 
 ## Troubleshooting

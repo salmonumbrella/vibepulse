@@ -336,19 +336,21 @@ final class SubscriptionLimitsTests: XCTestCase {
     let firstAsked = expectation(description: "first read started")
     let reads = OSAllocatedUnfairLock(initialState: 0)
     let (old, new) = (reading(used: 10), reading(used: 20))
-    let model = LimitsModel(defaults: try makeDefaults()) { _, cancellation in
-      let count = reads.withLock {
-        $0 += 1
-        return $0
-      }
-      guard count == 1 else { return new }
-      let stop = DispatchSemaphore(value: 0)
-      cancellation.withStopAction({ stop.signal() }) {
-        firstAsked.fulfill()
-        stop.wait()
-      }
-      return old
-    }
+    let model = LimitsModel(
+      defaults: try makeDefaults(),
+      read: { _, cancellation in
+        let count = reads.withLock {
+          $0 += 1
+          return $0
+        }
+        guard count == 1 else { return new }
+        let stop = DispatchSemaphore(value: 0)
+        cancellation.withStopAction({ stop.signal() }) {
+          firstAsked.fulfill()
+          stop.wait()
+        }
+        return old
+      })
     var shown: [LimitReading] = []
     let subscription = model.$readings.compactMap { $0[.codex] }.sink { shown.append($0) }
     model.setProvider(.codex, enabled: true)
@@ -546,16 +548,18 @@ final class SubscriptionLimitsTests: XCTestCase {
     let started = expectation(description: "reading extra folder")
     let stopped = expectation(description: "cancelled")
     let sample = reading(used: 30)
-    let model = LimitsModel(defaults: try makeDefaults()) { account, cancellation in
-      guard account.folder != nil else { return sample }
-      let gate = DispatchSemaphore(value: 0)
-      cancellation.withStopAction({ gate.signal() }) {
-        started.fulfill()
-        gate.wait()
-      }
-      stopped.fulfill()
-      return sample
-    }
+    let model = LimitsModel(
+      defaults: try makeDefaults(),
+      read: { account, cancellation in
+        guard account.folder != nil else { return sample }
+        let gate = DispatchSemaphore(value: 0)
+        cancellation.withStopAction({ gate.signal() }) {
+          started.fulfill()
+          gate.wait()
+        }
+        stopped.fulfill()
+        return sample
+      })
     model.addFolder(URL(fileURLWithPath: "/fixture/second"), for: .codex)
     model.setProvider(.codex, enabled: true)
     await fulfillment(of: [started], timeout: 3)
@@ -602,19 +606,21 @@ final class SubscriptionLimitsTests: XCTestCase {
   func testRemovedFolderCanStillPauseItsToolBeforeAnotherRead() async throws {
     let started = expectation(description: "second folder running")
     let sample = reading(used: 30)
-    let model = LimitsModel(defaults: try makeDefaults()) { account, cancellation in
-      guard let folder = account.folder else { return sample }
-      guard folder == "/fixture/second" else {
-        XCTFail("The next folder must not run")
-        return sample
-      }
-      let gate = DispatchSemaphore(value: 0)
-      cancellation.withStopAction({ gate.signal() }) {
-        started.fulfill()
-        gate.wait()
-      }
-      throw LimitReader.ReadError.usedTheModel(.claude)
-    }
+    let model = LimitsModel(
+      defaults: try makeDefaults(),
+      read: { account, cancellation in
+        guard let folder = account.folder else { return sample }
+        guard folder == "/fixture/second" else {
+          XCTFail("The next folder must not run")
+          return sample
+        }
+        let gate = DispatchSemaphore(value: 0)
+        cancellation.withStopAction({ gate.signal() }) {
+          started.fulfill()
+          gate.wait()
+        }
+        throw LimitReader.ReadError.usedTheModel(.claude)
+      })
     model.addFolder(URL(fileURLWithPath: "/fixture/second"), for: .claude)
     model.addFolder(URL(fileURLWithPath: "/fixture/third"), for: .claude)
     model.setProvider(.claude, enabled: true)
@@ -624,6 +630,89 @@ final class SubscriptionLimitsTests: XCTestCase {
     await settled(model) { $0.errors[accounts[2]] != nil }
     XCTAssertNil(model.errors[accounts[1]])
     XCTAssertFalse(model.canRead(accounts[2], now: now, manual: true))
+  }
+
+  func testOnlyRecognizedServiceIncidentsHaveBadges() {
+    func parse(_ indicator: String) -> ProviderStatus? {
+      ProviderStatus.parse(Data(#"{"status":{"indicator":"\#(indicator)"}}"#.utf8))
+    }
+    XCTAssertNil(parse("none"))
+    XCTAssertNil(parse("unexpected"))
+    XCTAssertNil(ProviderStatus.parse(Data("offline".utf8)))
+    XCTAssertEqual(parse("minor"), .minor)
+    XCTAssertEqual(parse("major"), .major)
+    XCTAssertEqual(parse("critical"), .critical)
+    XCTAssertEqual(parse("maintenance"), .maintenance)
+    XCTAssertEqual(LimitProvider.claude.statusPage?.absoluteString, "https://status.claude.com")
+    XCTAssertEqual(LimitProvider.codex.statusPage?.absoluteString, "https://status.openai.com")
+    XCTAssertNil(LimitProvider.antigravity.statusPage)
+  }
+
+  @MainActor
+  func testStatusIsPerEnabledProviderEvenIfTheToolFails() async throws {
+    let requests = OSAllocatedUnfairLock(initialState: [URL]())
+    let model = LimitsModel(
+      defaults: try makeDefaults(),
+      loadStatus: { page in
+        requests.withLock {
+          $0.append(page)
+          return $0.count == 1 ? .minor : nil
+        }
+      },
+      read: { _, _ in throw LimitReader.ReadError.failed("offline") })
+    model.refresh()
+    model.setProvider(.antigravity, enabled: true)
+    await settled(model) { $0.errors[LimitProvider.antigravity.primary] != nil }
+    XCTAssertEqual(requests.withLock { $0.count }, 0)
+    model.addFolder(URL(fileURLWithPath: "/fixture/work"), for: .codex)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.statuses[.codex] == .minor && $0.errors.count == 3 }
+    model.refresh(now: Date().addingTimeInterval(120), manual: true)
+    await Task.yield()
+    let page = try XCTUnwrap(LimitProvider.codex.statusPage)
+    XCTAssertEqual(requests.withLock { $0 }, [page])
+    model.refresh(now: Date().addingTimeInterval(301))
+    await settled(model) { $0.statuses.isEmpty }
+    XCTAssertEqual(requests.withLock { $0 }, [page, page])
+    XCTAssertEqual(model.errors.count, 3)
+  }
+
+  @MainActor
+  func testDisableAndReenableRejectsALateOutageReport() async throws {
+    let started = expectation(description: "first request started")
+    let cancelled = expectation(description: "first request cancelled")
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let model = LimitsModel(
+      defaults: try makeDefaults(),
+      loadStatus: { _ in
+        let first = calls.withLock { count in
+          count += 1
+          return count == 1
+        }
+        if first {
+          started.fulfill()
+          do {
+            try await Task.sleep(nanoseconds: 10_000_000_000)
+          } catch {
+            cancelled.fulfill()
+          }
+          return .critical
+        }
+        return .maintenance
+      },
+      read: { _, _ in throw LimitReader.ReadError.timedOut(.claude) })
+    var shown: [ProviderStatus] = []
+    let subscription = model.$statuses.compactMap { $0[.claude] }.sink { shown.append($0) }
+    model.setProvider(.claude, enabled: true)
+    await fulfillment(of: [started], timeout: 3)
+    model.setProvider(.claude, enabled: false)
+    model.setProvider(.claude, enabled: true)
+    await fulfillment(of: [cancelled], timeout: 3)
+    await settled(model) { $0.statuses[.claude] == .maintenance }
+    model.setProvider(.claude, enabled: false)
+    XCTAssertTrue(model.statuses.isEmpty)
+    XCTAssertEqual(shown, [.maintenance])
+    withExtendedLifetime(subscription) {}
   }
 
   // MARK: Helpers

@@ -34,6 +34,23 @@ struct LimitsSectionView: View {
       let accounts = limits.visibleAccounts
       // One grid for all accounts, so their bars line up.
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+        ForEach(LimitProvider.allCases) { provider in
+          if let status = limits.statuses[provider], let page = provider.statusPage {
+            Link(destination: page) {
+              Label(
+                "\(provider == .codex ? "OpenAI" : "Claude") · \(status.title)",
+                systemImage: status == .maintenance
+                  ? "wrench.fill" : "exclamationmark.triangle.fill"
+              )
+              .font(.caption.weight(.medium))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 4)
+              .background(Color.orange.opacity(0.15), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Open the provider’s public status page")
+          }
+        }
         ForEach(accounts) { account in
           header(account, now: now)
             .padding(.top, account == accounts.first ? 0 : 6)

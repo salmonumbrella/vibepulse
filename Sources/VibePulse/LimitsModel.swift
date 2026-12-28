@@ -6,6 +6,10 @@ final class LimitsModel: ObservableObject {
   typealias Read = @Sendable (LimitAccount, RefreshCancellation) throws -> LimitReading
 
   @Published private(set) var enabledProviders: Set<LimitProvider>
+  @Published private(set) var statuses: [LimitProvider: ProviderStatus] = [:]
+  private let loadStatus: @Sendable (URL) async -> ProviderStatus?
+  private var statusTasks: [LimitProvider: Task<Void, Never>] = [:]
+  private var lastStatusCheck: [LimitProvider: Date] = [:]
   /// The last good readings. A failed read keeps the old one unless the account changed.
   @Published private(set) var readings: [LimitAccount: LimitReading] = [:]
   @Published private(set) var errors: [LimitAccount: String] = [:]
@@ -39,9 +43,11 @@ final class LimitsModel: ObservableObject {
   init(
     defaults: UserDefaults = .standard,
     notifier: LimitNotifier = LimitNotifier(),
+    loadStatus: @escaping @Sendable (URL) async -> ProviderStatus? = { _ in nil },
     read: @escaping Read = { try LimitReader.read($0, cancellation: $1) }
   ) {
     self.defaults = defaults
+    self.loadStatus = loadStatus
     folders = defaults.dictionary(forKey: "limitFolders") as? [String: [String]] ?? [:]
     nicknames = defaults.dictionary(forKey: "limitNicknames") as? [String: String] ?? [:]
     self.notifier = notifier
@@ -163,6 +169,9 @@ final class LimitsModel: ObservableObject {
       enabledProviders.insert(provider)
     } else {
       enabledProviders.remove(provider)
+      statusTasks.removeValue(forKey: provider)?.cancel()
+      lastStatusCheck[provider] = nil
+      statuses[provider] = nil
       for account in accounts(for: provider) { forget(account) }
       inFlight = inFlight.filter { $0.key.provider != provider }
       costlyProviders.remove(provider)
@@ -183,12 +192,30 @@ final class LimitsModel: ObservableObject {
 
   func refresh(now: Date = Date(), manual: Bool = false) {
     for provider in enabledProviders {
+      refreshStatus(for: provider, now: now)
       for account in accounts(for: provider) where canRead(account, now: now, manual: manual) {
         if pending[provider]?.contains(account) != true {
           pending[provider, default: []].append(account)
         }
       }
       startNext(for: provider, now: now)
+    }
+  }
+
+  // An outage can explain a failed read, so the tool's retry delay does not apply here.
+  private func refreshStatus(for provider: LimitProvider, now: Date) {
+    guard let page = provider.statusPage, statusTasks[provider] == nil else { return }
+    if let last = lastStatusCheck[provider], last <= now, now.timeIntervalSince(last) < 300 {
+      return
+    }
+    lastStatusCheck[provider] = now
+    statusTasks[provider] = Task { [weak self, loadStatus] in
+      guard !Task.isCancelled else { return }
+      let status = await loadStatus(page)
+      // Disabling the provider cancels this task even if it is enabled again right away.
+      guard !Task.isCancelled, let self else { return }
+      self.statusTasks[provider] = nil
+      self.statuses[provider] = status
     }
   }
 

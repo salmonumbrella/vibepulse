@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:39:02Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:43:10Z" }
 ---
 
 # Subscription limits
@@ -117,6 +117,22 @@ a successful read and then the newest timestamp. The menu label considers
 all visible accounts for the selected provider. Each tool reads its folders
 in order so a model turn pauses that tool before it can try another account.
 Removing a folder cancels its read and drops late results.
+
+## Public status checks
+
+Enabling Codex or Claude Code also enables a public GET request to
+`https://status.openai.com/api/v2/status.json` or
+`https://status.claude.com/api/v2/status.json`, respectively. Antigravity
+makes no status request. VibePulse checks on enable, then at refresh time
+at most once every five minutes while enabled. One request covers all folders,
+even during tool backoff.
+
+An ephemeral session sends no account details, usage, cookies or credentials.
+It follows no redirects and times out after 10 seconds. An incident or
+maintenance badge links to the provider’s public page. It describes the
+service overall and does not change the limit or the forecast. A healthy,
+unknown or failed response clears the badge. Disabling the provider cancels
+the request and clears the badge immediately.
 
 ## Refreshing and failures
 

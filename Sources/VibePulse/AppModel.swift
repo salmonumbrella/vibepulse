@@ -141,7 +141,7 @@ final class AppModel: ObservableObject {
     }
   ) {
     self.defaults = defaults
-    limits = LimitsModel(defaults: defaults)
+    limits = LimitsModel(defaults: defaults, loadStatus: { await ProviderStatus.load($0) })
     self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher

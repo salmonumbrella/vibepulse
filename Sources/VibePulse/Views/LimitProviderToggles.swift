@@ -19,7 +19,8 @@ struct LimitProviderToggles: View {
       }
       Text(
         "Runs each tool's own command in the background with your existing login. "
-          + "Checking uses none of the limit."
+          + "Checking uses none of the limit. Enabling Codex or Claude Code also checks "
+          + "its public status page for outages."
       )
       .font(.caption)
       .foregroundColor(.secondary)
