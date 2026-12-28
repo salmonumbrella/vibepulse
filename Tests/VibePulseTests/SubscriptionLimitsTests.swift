@@ -410,6 +410,43 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(model.menuBarText(spend: "$2", now: now), "$2")
   }
 
+  func testCodexPlanDetailsUseTheMainSnapshotAndPreserveZero() throws {
+    let output =
+      #"{"id":2,"result":{"rateLimits":{"planType":"plus","credits":{"balance":"0","unlimited":false}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":20}}},"rateLimitResetCredits":{"availableCount":1}}}"#
+    let reading = try LimitReader.parseCodex(Data(output.utf8), now: now)
+    XCTAssertEqual(LimitText.details(reading), "Plus · 0 credits · 1 banked reset")
+    XCTAssertEqual(reading.windows.first?.leftPercent, 80)
+  }
+
+  func testMissingOrMalformedExtrasDoNotHideWindowsOrInventCredits() throws {
+    for credits in [
+      "null", #"{"balance":"0","unlimited":true}"#, #"{"balance":"NaN"}"#,
+      #"{"balance":37}"#, #"{"balance":null}"#,
+    ] {
+      let output =
+        #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":2},"planType":"unknown","credits":\#(credits)},"rateLimitResetCredits":{"availableCount":0.5}}}"#
+      let reading = try LimitReader.parseCodex(Data(output.utf8), now: now)
+      XCTAssertNil(LimitText.details(reading))
+      XCTAssertEqual(reading.windows.first?.usedPercent, 2)
+    }
+  }
+
+  func testClaudePlanComesFromTheMatchingAccount() throws {
+    let input = String(decoding: claudeConfig(cachedFor: "me"), as: UTF8.self)
+      .replacingOccurrences(
+        of: #""oauthAccount":{"#, with: #""oauthAccount":{"subscriptionType":"max","#)
+    let reading = try LimitReader.parseClaudeConfig(Data(input.utf8))
+    XCTAssertEqual(LimitText.details(reading), "Max")
+  }
+
+  func testCreditUnitsFollowTheDisplayedAmount() {
+    var sample = reading(used: 20)
+    sample.credits = 1.001
+    XCTAssertEqual(LimitText.details(sample), "1 credit")
+    sample.credits = 0.001
+    XCTAssertEqual(LimitText.details(sample), "<0.01 credits")
+  }
+
   // MARK: Helpers
 
   private func window(used: Double, resetsIn: TimeInterval) -> LimitWindow {

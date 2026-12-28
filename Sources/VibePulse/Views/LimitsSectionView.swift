@@ -38,6 +38,12 @@ struct LimitsSectionView: View {
           header(provider, now: now)
             .padding(.top, provider == providers.first ? 0 : 6)
           if let reading = limits.readings[provider] {
+            if let details = LimitText.details(reading) {
+              Text(details)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(2)
+            }
             ForEach(Array(reading.windows.enumerated()), id: \.offset) { _, window in
               LimitRow(window: window, asOf: reading.asOf, now: now)
             }
@@ -170,6 +176,21 @@ private struct LimitBar: View {
 }
 
 enum LimitText {
+  static func details(_ reading: LimitReading) -> String? {
+    var parts: [String] = []
+    if let plan = reading.plan { parts.append(plan) }
+    if let credits = reading.credits {
+      let amount =
+        credits > 0 && credits < 0.01
+        ? "<0.01" : credits.formatted(.number.precision(.fractionLength(0...2)))
+      parts.append("\(amount) \(amount == 1.formatted() ? "credit" : "credits")")
+    }
+    if let count = reading.bankedResets {
+      parts.append("\(count) banked \(count == 1 ? "reset" : "resets")")
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
   /// Rounded down, so "0% left" and "100% left" are never shown too early.
   static func left(_ percent: Double) -> String {
     "\(Self.percent(percent)) left"

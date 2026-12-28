@@ -113,6 +113,7 @@ enum LimitReader {
   static func parseClaudeConfig(_ data: Data) throws -> LimitReading {
     struct Account: Decodable {
       let accountUuid: String?
+      let subscriptionType: Detail<String>?
     }
     struct Config: Decodable {
       let oauthAccount: Account?
@@ -160,8 +161,10 @@ enum LimitReader {
         duration: duration,
         resetsAt: limit.resetsAt.flatMap(date(fromISO8601:)))
     }
-    return try reading(
+    var result = try reading(
       windows, asOf: Date(timeIntervalSince1970: cache.fetchedAtMs / 1000), provider: .claude)
+    result.plan = planName(config.oauthAccount?.subscriptionType?.value)
+    return result
   }
 
   // MARK: Codex
@@ -185,12 +188,22 @@ enum LimitReader {
     struct Result: Decodable {
       let rateLimits: Snapshot?
       let rateLimitsByLimitId: [String: Snapshot]?
+      let rateLimitResetCredits: Detail<Resets>?
+    }
+    struct Resets: Decodable {
+      let availableCount: Int
+    }
+    struct Credits: Decodable {
+      let unlimited: Bool?
+      let balance: String?
     }
     struct Snapshot: Decodable {
       let limitId: String?
       let limitName: String?
       let primary: Window?
       let secondary: Window?
+      let planType: Detail<String>?
+      let credits: Detail<Credits>?
     }
     struct Window: Decodable {
       let usedPercent: Double
@@ -238,7 +251,19 @@ enum LimitReader {
             resetsAt: window.resetsAt.map(Date.init(timeIntervalSince1970:)))
         }
       }
-    return try reading(windows, asOf: now, provider: .codex)
+    var result = try reading(windows, asOf: now, provider: .codex)
+    let primary = answer.result?.rateLimits
+    result.plan = planName(primary?.planType?.value) ?? planName(snapshots[main]?.planType?.value)
+    if let credits = primary?.credits?.value ?? snapshots[main]?.credits?.value,
+      credits.unlimited != true, let balance = credits.balance.flatMap(Double.init),
+      balance.isFinite, balance >= 0
+    {
+      result.credits = balance
+    }
+    if let count = answer.result?.rateLimitResetCredits?.value?.availableCount, count >= 0 {
+      result.bankedResets = count
+    }
+    return result
   }
 
   // MARK: Antigravity
@@ -303,6 +328,21 @@ enum LimitReader {
   }
 
   // MARK: Shared
+
+  // An unfamiliar plan or balance format must not hide otherwise valid limit windows.
+  private struct Detail<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) throws {
+      value = try? Value(from: decoder)
+    }
+  }
+
+  private static func planName(_ raw: String?) -> String? {
+    guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !name.isEmpty, name.lowercased() != "unknown"
+    else { return nil }
+    return name.replacingOccurrences(of: "_", with: " ").capitalized
+  }
 
   /// `Double` also accepts the words "nan" and "inf".
   private static func finiteNumber(_ text: Substring) -> Double? {

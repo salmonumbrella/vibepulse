@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:30:48Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:33:29Z" }
 ---
 
 # Subscription limits
@@ -77,6 +77,16 @@ again every minute and falls back to spend when no eligible window remains.
 It skips disabled providers, failed reads, future timestamps, readings over
 10 minutes old and windows past their reset. The popover still shows the last
 reading with its age and any error.
+
+## Plan details
+
+The popover shows the plan when Codex or Claude Code reports one. For Claude
+it uses `subscriptionType` only if present on the account matched to the usage
+copy. It runs no extra account command. Codex can also report a credit balance
+and a count of banked resets in the same limits answer. Zero is a known
+balance. Missing and unlimited balances
+are omitted. These details stay with the reading in memory and never change
+spend, remaining percentages or the forecast.
 
 ## Refreshing and failures
 

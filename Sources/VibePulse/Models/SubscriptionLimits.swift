@@ -54,6 +54,9 @@ struct LimitReading: Equatable, Sendable {
   let windows: [LimitWindow]
   /// When the provider reported these numbers, which can be earlier than when they were read.
   let asOf: Date
+  var plan: String?
+  var credits: Double?
+  var bankedResets: Int?
 
   func isFresh(at now: Date) -> Bool {
     (0...600).contains(now.timeIntervalSince(asOf))
