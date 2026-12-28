@@ -175,7 +175,7 @@ struct SettingsView: View {
           .frame(width: 210, alignment: .leading)
 
           Button("Refresh Now") {
-            model.refreshNow()
+            model.refreshNow(manual: true)
           }
           .disabled(model.isRefreshing)
         }

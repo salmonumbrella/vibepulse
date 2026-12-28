@@ -239,7 +239,7 @@ struct MenuContentView: View {
   private var controls: some View {
     HStack {
       Button("Refresh") {
-        model.refreshNow()
+        model.refreshNow(manual: true)
       }
       .disabled(model.isRefreshing)
 

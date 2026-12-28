@@ -277,8 +277,8 @@ final class AppModel: ObservableObject {
       || lastYearRefresh.now > context.now
   }
 
-  func refreshNow(now: Date = Date(), refreshHistory: Bool = true) {
-    limits.refresh()
+  func refreshNow(now: Date = Date(), refreshHistory: Bool = true, manual: Bool = false) {
+    limits.refresh(manual: manual)
     // Keep the newest request and any explicit request for history. Repeated menu
     // opens while busy need one follow-up, not one request per open or no request.
     pendingRefresh = (now, refreshHistory || (pendingRefresh?.refreshHistory ?? false))

@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: claude-code/claude-opus-5-6, at: "2026-12-23T20:52:13Z" }
+generated: { by: codex/gpt-6, at: "2026-12-28T19:27:15Z" }
 ---
 
 # Subscription limits
@@ -72,8 +72,15 @@ without a bar.
 ## Refreshing and failures
 
 `LimitsModel` is separate from the spend refresh and reads each provider on its
-own, so a slow or failing one affects nothing else. Limits refresh whenever spend
-does, including when the menu opens, but each provider is asked at most once a minute, whether or not it answered.
+own, so a slow or failing one affects nothing else. Each spend refresh, including
+opening the menu, checks whether a provider is due. VibePulse asks each provider
+at most once a minute.
+
+After a failure, automatic refreshes skip that provider for 5 minutes from the
+start of the attempt. Each consecutive failure doubles the wait up to an hour.
+A successful read or turning the provider off clears the wait. The Refresh and
+Refresh Now buttons let you retry after a minute, for example after signing in.
+They cannot resume a tool that used a model turn.
 
 A failed read keeps the last numbers and shows the reason under them. The
 exception is an account that is signed out or reports no limits, because the

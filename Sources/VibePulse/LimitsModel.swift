@@ -18,6 +18,7 @@ final class LimitsModel: ObservableObject {
   private let read: Read
   private var inFlight: [LimitProvider: RefreshCancellation] = [:]
   private var lastAttempt: [LimitProvider: Date] = [:]
+  private var retryDelay: [LimitProvider: TimeInterval] = [:]
   // Asking these again would use up some of the limit.
   private var costlyProviders: Set<LimitProvider> = []
 
@@ -41,20 +42,26 @@ final class LimitsModel: ObservableObject {
       readings[provider] = nil
       errors[provider] = nil
       lastAttempt[provider] = nil
+      retryDelay[provider] = nil
       costlyProviders.remove(provider)
     }
     defaults.set(enabledProviders.map(\.rawValue).sorted(), forKey: Self.enabledKey)
     refresh()
   }
 
-  func refresh(now: Date = Date()) {
-    for provider in enabledProviders
-    where inFlight[provider] == nil && !costlyProviders.contains(provider) {
-      if let last = lastAttempt[provider], last <= now,
-        now.timeIntervalSince(last) < Self.minimumSecondsBetweenReads
-      {
-        continue
-      }
+  func canRead(_ provider: LimitProvider, now: Date, manual: Bool = false) -> Bool {
+    guard enabledProviders.contains(provider), inFlight[provider] == nil,
+      !costlyProviders.contains(provider)
+    else { return false }
+    guard let last = lastAttempt[provider], last <= now else { return true }
+    // A person can retry after fixing a problem, but the one-minute minimum still applies.
+    let minimum = Self.minimumSecondsBetweenReads
+    let interval = manual ? minimum : retryDelay[provider] ?? minimum
+    return now.timeIntervalSince(last) >= interval
+  }
+
+  func refresh(now: Date = Date(), manual: Bool = false) {
+    for provider in enabledProviders where canRead(provider, now: now, manual: manual) {
       let cancellation = RefreshCancellation()
       inFlight[provider] = cancellation
       lastAttempt[provider] = now
@@ -76,9 +83,11 @@ final class LimitsModel: ObservableObject {
     inFlight[provider] = nil
     switch result {
     case .success(let reading):
+      retryDelay[provider] = nil
       readings[provider] = reading
       errors[provider] = nil
     case .failure(let error):
+      retryDelay[provider] = min(.hours(1), retryDelay[provider].map { $0 * 2 } ?? 5 * 60)
       errors[provider] = error.localizedDescription
       switch error {
       case LimitReader.ReadError.usedTheModel: costlyProviders.insert(provider)

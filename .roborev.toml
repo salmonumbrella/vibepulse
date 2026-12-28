@@ -48,6 +48,8 @@ Subscription limits (docs/design/subscription-limits.md):
   providers or spend. A LimitProvider and a UsageAgent are never matched by name.
 - Missing usage is never shown as 0% or 100%. A failed read keeps the last numbers with their age;
   numbers from before a reset are not shown.
+- Automatic retries back off per provider until success or disablement. Manual refresh skips the
+  extra wait but respects the one-minute minimum and the pause for tools that used a model turn.
 - Limit readings are kept in memory only.
 
 Updates (docs/design/sparkle-auto-updates.md):

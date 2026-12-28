@@ -252,6 +252,68 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   @MainActor
+  func testAutomaticRetriesBackOffUntilAReadSucceeds() async throws {
+    let defaults = try makeDefaults()
+    defaults.set(["codex"], forKey: "limitProviders")
+    let delays = [5, 10, 20, 40, 60, 60]
+    let failures: [Result<LimitReading, Error>] = delays.indices.map {
+      .failure(LimitReader.ReadError.failed("offline \($0)"))
+    }
+    let tool = FakeLimitTool(failures + [.success(reading(used: 10))])
+    let model = LimitsModel(defaults: defaults, read: tool.read)
+    var attempt = now
+
+    for (index, minutes) in delays.enumerated() {
+      model.refresh(now: attempt)
+      await settled(model) { $0.errors[.codex] == "offline \(index)" }
+
+      model.refresh(now: attempt.addingTimeInterval(60))
+      XCTAssertFalse(model.canRead(.codex, now: attempt.addingTimeInterval(59), manual: true))
+      XCTAssertTrue(model.canRead(.codex, now: attempt.addingTimeInterval(60), manual: true))
+      attempt.addTimeInterval(TimeInterval(minutes * 60))
+      XCTAssertFalse(model.canRead(.codex, now: attempt.addingTimeInterval(-1)))
+      XCTAssertTrue(model.canRead(.codex, now: attempt))
+    }
+
+    model.refresh(now: attempt)
+    await settled(model) { $0.readings[.codex] != nil }
+    XCTAssertNil(model.errors[.codex])
+    XCTAssertFalse(model.canRead(.codex, now: attempt.addingTimeInterval(59)))
+    XCTAssertTrue(model.canRead(.codex, now: attempt.addingTimeInterval(60)))
+  }
+
+  @MainActor
+  func testBackoffIsPerProviderAndTurningOffForgetsIt() async throws {
+    let tool = FakeLimitTool([
+      .failure(LimitReader.ReadError.timedOut(.codex)),
+      .success(reading(used: 20)),
+      .failure(LimitReader.ReadError.failed("offline")),
+      .success(reading(used: 30)),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.errors[.codex] != nil }
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.readings[.claude] != nil }
+
+    let later = Date().addingTimeInterval(120)
+    XCTAssertFalse(model.canRead(.codex, now: later))
+    XCTAssertTrue(model.canRead(.claude, now: later))
+    model.setProvider(.claude, enabled: false)
+    model.setProvider(.codex, enabled: false)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.errors[.codex] == "offline" }
+
+    // The first failure after re-enabling starts at five minutes again.
+    let retry = Date()
+    XCTAssertFalse(model.canRead(.codex, now: retry.addingTimeInterval(120)))
+    XCTAssertTrue(model.canRead(.codex, now: retry.addingTimeInterval(300)))
+    model.refresh(now: retry.addingTimeInterval(60), manual: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    XCTAssertEqual(tool.asked, [.codex, .claude, .codex, .codex])
+  }
+
+  @MainActor
   func testAToolThatSpentATurnIsNotAskedAgain() async throws {
     // A turn that failed was still used.
     let answer = claudeOutput(#"{"num_turns":1,"is_error":true}"#, status: 1)
@@ -262,7 +324,7 @@ final class SubscriptionLimitsTests: XCTestCase {
     model.setProvider(.claude, enabled: true)
     await settled(model) { $0.errors[.claude] != nil }
 
-    model.refresh(now: Date().addingTimeInterval(120))
+    model.refresh(now: Date().addingTimeInterval(.hours(2)), manual: true)
     model.setProvider(.codex, enabled: true)
     await settled(model) { $0.errors[.codex] != nil }
 
