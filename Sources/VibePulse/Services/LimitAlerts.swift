@@ -15,7 +15,7 @@ enum LimitAlertKind: String, CaseIterable {
   }
 }
 
-/// Kept only in memory, one instance per provider. An account change starts a quiet baseline.
+/// Kept only in memory, one instance per folder. An account change starts a quiet baseline.
 struct LimitAlerts {
   private struct State {
     let reset: Date?
@@ -30,9 +30,7 @@ struct LimitAlerts {
   mutating func evaluate(
     _ reading: LimitReading, now: Date, enabled: Set<LimitAlertKind>
   ) -> [(LimitAlertKind, LimitWindow)] {
-    guard let id = reading.accountID?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !id.isEmpty
-    else {
+    guard let id = reading.identity else {
       self = LimitAlerts()
       return []
     }

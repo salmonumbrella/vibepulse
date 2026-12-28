@@ -20,8 +20,15 @@ enum LimitReader {
   private static let timeLimitSeconds = 60
 
   static func read(
-    _ provider: LimitProvider, cancellation: RefreshCancellation?
+    _ account: LimitAccount, cancellation: RefreshCancellation?
   ) throws -> LimitReading {
+    let provider = account.provider
+    if let folder = account.folder {
+      var isDirectory: ObjCBool = false
+      guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory),
+        isDirectory.boolValue
+      else { throw ReadError.failed("Account folder unavailable.") }
+    }
     let arguments: [String]
     var request: CommandRunner.Request?
     switch provider {
@@ -45,7 +52,8 @@ enum LimitReader {
     let output: CommandRunner.Output
     do {
       output = try CommandRunner.run(
-        executable, arguments: arguments, request: request, timeLimitSeconds: timeLimitSeconds,
+        executable, arguments: arguments, environmentOverrides: account.environment,
+        request: request, timeLimitSeconds: timeLimitSeconds,
         cancellation: cancellation)
     } catch is CommandRunner.TimedOut {
       throw ReadError.timedOut(provider)
@@ -54,7 +62,7 @@ enum LimitReader {
 
     switch provider {
     case .claude:
-      return try parseClaudeConfig(Data(contentsOf: claudeConfigURL()))
+      return try parseClaudeConfig(Data(contentsOf: claudeConfigURL(for: account)))
     case .codex:
       return try parseCodex(output.standardOutput, now: Date())
     case .antigravity:
@@ -91,9 +99,10 @@ enum LimitReader {
 
   // `/usage` prints its answer as prose, and prints old numbers without saying so when it
   // cannot reach the server. It also saves what the server sent, with the time, in this file.
-  private static func claudeConfigURL() -> URL {
+  static func claudeConfigURL(for account: LimitAccount) -> URL {
     let folder =
-      ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+      account.folder
+      ?? ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
       ?? FileManager.default.homeDirectoryForCurrentUser.path
     return URL(fileURLWithPath: folder).appendingPathComponent(".claude.json")
   }

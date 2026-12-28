@@ -31,9 +31,9 @@ struct MenuBarLabelView: View {
 extension LimitsModel {
   func menuBarText(spend: String, now: Date) -> String {
     guard menuBarMode != .spend else { return spend }
-    let windows = readings.flatMap { provider, reading -> [LimitWindow] in
-      guard menuBarProvider == nil || menuBarProvider == provider,
-        errors[provider] == nil, reading.isFresh(at: now)
+    let windows = visibleAccounts.flatMap { account -> [LimitWindow] in
+      guard menuBarProvider == nil || menuBarProvider == account.provider,
+        let reading = readings[account], errors[account] == nil, reading.isFresh(at: now)
       else { return [] }
       return reading.windows.filter { ($0.resetsAt ?? .distantFuture) > now }
     }

@@ -48,9 +48,12 @@ Subscription limits (docs/design/subscription-limits.md):
   providers or spend. A LimitProvider and a UsageAgent are never matched by name.
 - Missing usage is never shown as 0% or 100%. A failed read keeps the last numbers with their age;
   numbers from before a reset are not shown.
-- Automatic retries back off per provider until success or disablement. Manual refresh skips the
+- Automatic retries back off per account until success or disablement. Manual refresh skips the
   extra wait but respects the one-minute minimum and the pause for tools that used a model turn.
 - Limit readings are kept in memory only.
+- Extra CLI folders and optional nicknames may persist. Never save account IDs or infer labels
+  from a login or folder name. Scope overrides to one child and match Claude's usage path to it.
+  Removing a folder drops in-flight results. A model turn pauses every folder for that tool.
 - Alerts default off. Save preferences only. Never alert on a first observation, account switch,
   missing identity, stale reading, elapsed reset or error. Dedupe within the app session only.
 - Optional plan names, Codex credits and banked resets never affect spend or forecasts. Missing

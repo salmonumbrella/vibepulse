@@ -24,6 +24,13 @@ struct LimitProviderToggles: View {
       .font(.caption)
       .foregroundColor(.secondary)
       if !limits.enabledProviders.isEmpty {
+        ForEach(
+          LimitProvider.allCases.filter {
+            limits.enabledProviders.contains($0) && $0.folderVariable != nil
+          }
+        ) { provider in
+          accountSettings(provider)
+        }
         Picker("Menu bar", selection: $limits.menuBarMode) {
           Text("Spend").tag(LimitMenuBarMode.spend)
           Text("Limit left").tag(LimitMenuBarMode.limit)
@@ -66,11 +73,44 @@ struct LimitProviderToggles: View {
             .font(.caption).foregroundColor(.red)
         }
       }
-      ForEach(LimitProvider.allCases.filter { limits.errors[$0] != nil }) { provider in
-        Text("\(provider.displayName): \(limits.errors[provider] ?? "")")
+      ForEach(limits.visibleAccounts.filter { limits.errors[$0] != nil }) { account in
+        Text("\(limits.label(account)): \(limits.errors[account] ?? "")")
           .font(.caption)
           .foregroundColor(.red)
       }
     }
+  }
+
+  @ViewBuilder
+  private func accountSettings(_ provider: LimitProvider) -> some View {
+    let accounts = limits.accounts(for: provider)
+    if accounts.count > 1 || !limits.nickname(provider.primary).isEmpty {
+      ForEach(accounts) { account in
+        HStack {
+          Text(limits.label(account)).lineLimit(1)
+          TextField(
+            "Nickname",
+            text: Binding(
+              get: { limits.nickname(account) },
+              set: { limits.setNickname($0, for: account) })
+          )
+          .textFieldStyle(.roundedBorder)
+          .frame(width: 160)
+          if account.folder != nil {
+            Button("Remove") { limits.removeAccount(account) }
+          }
+        }
+      }
+    }
+    Button("Add another \(provider.displayName) folder…") {
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = true
+      panel.canChooseFiles = false
+      panel.allowsMultipleSelection = false
+      if panel.runModal() == .OK, let url = panel.url {
+        limits.addFolder(url, for: provider)
+      }
+    }
+    .controlSize(.small)
   }
 }

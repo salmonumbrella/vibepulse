@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:35:19Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:39:02Z" }
 ---
 
 # Subscription limits
@@ -102,14 +102,30 @@ old, ambiguous and expired observations cannot trigger notifications. Each
 kind can fire once per window, with availability and low warnings taking
 precedence over a simultaneous forecast.
 
+## Multiple accounts
+
+Settings accepts extra Codex and Claude Code configuration folders. Each
+command receives its own CODEX_HOME or CLAUDE_CONFIG_DIR. Claude's usage copy
+comes from that same folder. VibePulse saves the folder choices and optional
+nicknames in preferences. It never saves the account IDs or readings. Account
+numbers follow folder order and nicknames belong to folders, even if the login
+changes. A folder with no nickname gets an anonymous label.
+
+Each folder has its own last reading, error, retry delay and alert state.
+Matching account IDs within one provider share alerts and show once, preferring
+a successful read and then the newest timestamp. The menu label considers
+all visible accounts for the selected provider. Each tool reads its folders
+in order so a model turn pauses that tool before it can try another account.
+Removing a folder cancels its read and drops late results.
+
 ## Refreshing and failures
 
 `LimitsModel` is separate from the spend refresh and reads each provider on its
 own, so a slow or failing one affects nothing else. Each spend refresh, including
-opening the menu, checks whether a provider is due. VibePulse asks each provider
+opening the menu, checks whether an account is due. VibePulse asks each account
 at most once a minute.
 
-After a failure, automatic refreshes skip that provider for 5 minutes from the
+After a failure, automatic refreshes skip that account for 5 minutes from the
 start of the attempt. Each consecutive failure doubles the wait up to an hour.
 A successful read or turning the provider off clears the wait. The Refresh and
 Refresh Now buttons let you retry after a minute, for example after signing in.

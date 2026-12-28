@@ -31,13 +31,13 @@ struct LimitsSectionView: View {
     // Redraws keep the countdowns moving while the menu is open.
     TimelineView(.everyMinute) { _ in
       let now = Date()
-      let providers = LimitProvider.allCases.filter(limits.enabledProviders.contains)
-      // One grid for all providers, so their bars line up.
+      let accounts = limits.visibleAccounts
+      // One grid for all accounts, so their bars line up.
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
-        ForEach(providers) { provider in
-          header(provider, now: now)
-            .padding(.top, provider == providers.first ? 0 : 6)
-          if let reading = limits.readings[provider] {
+        ForEach(accounts) { account in
+          header(account, now: now)
+            .padding(.top, account == accounts.first ? 0 : 6)
+          if let reading = limits.readings[account] {
             if let details = LimitText.details(reading) {
               Text(details)
                 .font(.caption)
@@ -48,7 +48,7 @@ struct LimitsSectionView: View {
               LimitRow(window: window, asOf: reading.asOf, now: now)
             }
           }
-          if let error = limits.errors[provider] {
+          if let error = limits.errors[account] {
             Text(error)
               .font(.caption)
               .foregroundColor(.red)
@@ -62,10 +62,10 @@ struct LimitsSectionView: View {
     }
   }
 
-  private func header(_ provider: LimitProvider, now: Date) -> some View {
-    let reading = limits.readings[provider]
+  private func header(_ account: LimitAccount, now: Date) -> some View {
+    let reading = limits.readings[account]
     return HStack(alignment: .firstTextBaseline) {
-      Text(provider.displayName)
+      Text(limits.label(account)).lineLimit(1)
         .font(.subheadline.weight(.semibold))
         .accessibilityAddTraits(.isHeader)
       Spacer()
@@ -73,7 +73,7 @@ struct LimitsSectionView: View {
         Text(age)
           .font(.caption)
           .foregroundColor(.secondary)
-      } else if reading == nil, limits.errors[provider] == nil {
+      } else if reading == nil, limits.errors[account] == nil {
         ProgressView()
           .controlSize(.mini)
           .accessibilityLabel("Loading")

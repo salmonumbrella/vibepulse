@@ -60,6 +60,13 @@ struct LimitReading: Equatable, Sendable {
   /// Only for comparing accounts in memory. Never displayed or saved.
   var accountID: String?
 
+  var identity: String? {
+    guard let value = accountID?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !value.isEmpty
+    else { return nil }
+    return value
+  }
+
   func isFresh(at now: Date) -> Bool {
     (0...600).contains(now.timeIntervalSince(asOf))
   }

@@ -227,13 +227,13 @@ final class SubscriptionLimitsTests: XCTestCase {
       ])
       let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
       model.setProvider(provider, enabled: true)
-      await settled(model) { $0.readings[provider] != nil }
+      await settled(model) { $0.readings[provider.primary] != nil }
 
       model.refresh(now: Date().addingTimeInterval(120))
-      await settled(model) { $0.errors[provider] != nil }
+      await settled(model) { $0.errors[provider.primary] != nil }
 
-      XCTAssertNil(model.readings[provider], provider.displayName)
-      XCTAssertEqual(model.errors[provider], message)
+      XCTAssertNil(model.readings[provider.primary], provider.displayName)
+      XCTAssertEqual(model.errors[provider.primary], message)
     }
   }
 
@@ -477,6 +477,155 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(try LimitReader.parseClaudeConfig(claudeConfig(cachedFor: "me")).accountID, "me")
   }
 
+  func testFolderOverrideReachesOnlyTheSelectedToolAndUsageCopy() throws {
+    let extra = LimitAccount(provider: .claude, folder: "/fixture/second")
+    XCTAssertEqual(LimitReader.claudeConfigURL(for: extra).path, "/fixture/second/.claude.json")
+    XCTAssertEqual(extra.environment, ["CLAUDE_CONFIG_DIR": "/fixture/second"])
+    XCTAssertEqual(LimitProvider.codex.primary.environment, [:])
+    let codex = LimitAccount(provider: .codex, folder: "/fixture/work")
+    let output = try CommandRunner.run(
+      "/bin/sh", arguments: ["-c", #"printf "%s" "$CODEX_HOME""#],
+      environmentOverrides: codex.environment, timeLimitSeconds: 5, cancellation: nil)
+    XCTAssertEqual(String(decoding: output.standardOutput, as: UTF8.self), "/fixture/work")
+  }
+
+  @MainActor
+  func testExtraAccountsHaveSeparateReadingsAndAnonymousLabels() async throws {
+    let defaults = try makeDefaults()
+    var first = reading(used: 10)
+    first.accountID = "first-private-id"
+    var second = reading(used: 80)
+    second.accountID = "second-private-id"
+    let tool = FakeLimitTool([.success(first), .success(second), .success(second)])
+    let model = LimitsModel(defaults: defaults, read: tool.read)
+    let work = URL(fileURLWithPath: "/fixture/work")
+    model.addFolder(work, for: .codex)
+    model.addFolder(work, for: .codex)
+    model.addFolder(work, for: .antigravity)
+    XCTAssertTrue(tool.asked.isEmpty)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings.count == 2 }
+    XCTAssertEqual(
+      model.visibleAccounts.map(model.label), ["Codex · Account 1", "Codex · Account 2"])
+    let extra = try XCTUnwrap(model.visibleAccounts.last)
+    model.menuBarMode = .limit
+    XCTAssertEqual(model.menuBarText(spend: "$2", now: now), "20% left")
+    model.setNickname("Work", for: extra)
+    let reopened = LimitsModel(defaults: defaults, read: tool.read)
+    XCTAssertEqual(
+      reopened.visibleAccounts.map(reopened.label), ["Codex · Account 1", "Codex · Work"])
+    XCTAssertTrue(reopened.readings.isEmpty)
+    model.addFolder(URL(fileURLWithPath: "/fixture/duplicate"), for: .codex)
+    await settled(model) { $0.readings.count == 3 }
+    XCTAssertEqual(model.visibleAccounts.count, 2)
+    model.removeAccount(extra)
+    XCTAssertNil(model.readings[extra])
+    XCTAssertEqual(model.visibleAccounts.count, 2)
+  }
+
+  @MainActor
+  func testAccountFailureDoesNotBlockTheNextFolderButModelUseDoes() async throws {
+    let tool = FakeLimitTool([
+      .failure(LimitReader.ReadError.failed("oops@example.test")),
+      .failure(LimitReader.ReadError.usedTheModel(.claude)),
+      .success(reading(used: 50)),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.addFolder(URL(fileURLWithPath: "/fixture/second"), for: .claude)
+    model.addFolder(URL(fileURLWithPath: "/fixture/third"), for: .claude)
+    model.setProvider(.claude, enabled: true)
+    let accounts = model.accounts(for: .claude)
+    await settled(model) { $0.errors[accounts[1]] != nil }
+    XCTAssertFalse(try XCTUnwrap(model.errors[accounts[0]]).contains("@"))
+    XCTAssertFalse(model.canRead(accounts[2], now: now, manual: true))
+    XCTAssertEqual(tool.asked, [.claude, .claude])
+  }
+
+  @MainActor
+  func testRemovingAnAccountCancelsItsReadAndRejectsLateResults() async throws {
+    let started = expectation(description: "reading extra folder")
+    let stopped = expectation(description: "cancelled")
+    let sample = reading(used: 30)
+    let model = LimitsModel(defaults: try makeDefaults()) { account, cancellation in
+      guard account.folder != nil else { return sample }
+      let gate = DispatchSemaphore(value: 0)
+      cancellation.withStopAction({ gate.signal() }) {
+        started.fulfill()
+        gate.wait()
+      }
+      stopped.fulfill()
+      return sample
+    }
+    model.addFolder(URL(fileURLWithPath: "/fixture/second"), for: .codex)
+    model.setProvider(.codex, enabled: true)
+    await fulfillment(of: [started], timeout: 3)
+    let extra = try XCTUnwrap(model.visibleAccounts.last)
+    model.removeAccount(extra)
+    await fulfillment(of: [stopped], timeout: 3)
+    XCTAssertEqual(model.visibleAccounts, [.codex])
+    XCTAssertEqual(model.readings, [.codex: sample])
+  }
+
+  @MainActor
+  func testFreshDuplicateWinsAndOneLoginOnlyAlertsOnce() async throws {
+    let time = Date().addingTimeInterval(-100)
+    func sample(_ used: Double, _ seconds: Double) -> LimitReading {
+      let window = LimitWindow(
+        name: "Session", usedPercent: used, duration: .hours(5),
+        resetsAt: time.addingTimeInterval(.hours(2)))
+      return LimitReading(
+        windows: [window], asOf: time.addingTimeInterval(seconds),
+        accountID: seconds == 0 ? " same " : "same")
+    }
+    let tool = FakeLimitTool([
+      .success(sample(20, -800)), .success(sample(10, 0)),
+      .success(sample(85, 10)), .success(sample(86, 20)),
+    ])
+    var messages: [String] = []
+    let notifier = LimitNotifier(request: { true }, post: { _, body in messages.append(body) })
+    let model = LimitsModel(defaults: try makeDefaults(), notifier: notifier, read: tool.read)
+    await model.setAlert(.low, enabled: true)
+    model.menuBarMode = .limit
+    model.menuBarProvider = .claude
+    model.addFolder(URL(fileURLWithPath: "/fixture/other"), for: .claude)
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.readings.count == 2 }
+    XCTAssertEqual(model.visibleAccounts.count, 1)
+    XCTAssertEqual(model.menuBarText(spend: "$1", now: Date()), "90% left")
+    model.refresh(now: Date().addingTimeInterval(120))
+    let other = model.accounts(for: .claude)[1]
+    await settled(model) { $0.readings[other]?.asOf == time.addingTimeInterval(20) }
+    XCTAssertEqual(messages, ["15% left"])
+  }
+
+  @MainActor
+  func testRemovedFolderCanStillPauseItsToolBeforeAnotherRead() async throws {
+    let started = expectation(description: "second folder running")
+    let sample = reading(used: 30)
+    let model = LimitsModel(defaults: try makeDefaults()) { account, cancellation in
+      guard let folder = account.folder else { return sample }
+      guard folder == "/fixture/second" else {
+        XCTFail("The next folder must not run")
+        return sample
+      }
+      let gate = DispatchSemaphore(value: 0)
+      cancellation.withStopAction({ gate.signal() }) {
+        started.fulfill()
+        gate.wait()
+      }
+      throw LimitReader.ReadError.usedTheModel(.claude)
+    }
+    model.addFolder(URL(fileURLWithPath: "/fixture/second"), for: .claude)
+    model.addFolder(URL(fileURLWithPath: "/fixture/third"), for: .claude)
+    model.setProvider(.claude, enabled: true)
+    await fulfillment(of: [started], timeout: 3)
+    let accounts = model.accounts(for: .claude)
+    model.removeAccount(accounts[1])
+    await settled(model) { $0.errors[accounts[2]] != nil }
+    XCTAssertNil(model.errors[accounts[1]])
+    XCTAssertFalse(model.canRead(accounts[2], now: now, manual: true))
+  }
+
   // MARK: Helpers
 
   private func window(used: Double, resetsIn: TimeInterval) -> LimitWindow {
@@ -538,11 +687,16 @@ private final class FakeLimitTool: Sendable {
 
   var asked: [LimitProvider] { state.withLock { $0.asked } }
 
-  @Sendable func read(_ provider: LimitProvider, _: RefreshCancellation) throws -> LimitReading {
+  @Sendable func read(_ account: LimitAccount, _: RefreshCancellation) throws -> LimitReading {
     try state.withLockUnchecked { state in
-      state.asked.append(provider)
+      state.asked.append(account.provider)
       return state.answers.isEmpty
-        ? .failure(LimitReader.ReadError.noLimits(provider)) : state.answers.removeFirst()
+        ? .failure(LimitReader.ReadError.noLimits(account.provider)) : state.answers.removeFirst()
     }.get()
   }
+}
+
+extension LimitAccount {
+  fileprivate static let codex = LimitProvider.codex.primary
+  fileprivate static let claude = LimitProvider.claude.primary
 }

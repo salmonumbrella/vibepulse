@@ -27,6 +27,7 @@ enum CommandRunner {
   static func run(
     _ executable: String,
     arguments: [String],
+    environmentOverrides: [String: String] = [:],
     request: Request? = nil,
     timeLimitSeconds: Int,
     cancellation: RefreshCancellation?
@@ -35,7 +36,7 @@ enum CommandRunner {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
-    process.environment = environment()
+    process.environment = environment().merging(environmentOverrides) { _, override in override }
 
     let outputPipe = Pipe()
     let errorPipe = Pipe()
