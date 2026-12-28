@@ -51,6 +51,8 @@ Subscription limits (docs/design/subscription-limits.md):
 - Automatic retries back off per provider until success or disablement. Manual refresh skips the
   extra wait but respects the one-minute minimum and the pause for tools that used a model turn.
 - Limit readings are kept in memory only.
+- Alerts default off. Save preferences only. Never alert on a first observation, account switch,
+  missing identity, stale reading, elapsed reset or error. Dedupe within the app session only.
 - Optional plan names, Codex credits and banked resets never affect spend or forecasts. Missing
   balances are distinct from zero. Ignore malformed details without losing valid windows.
 - The menu bar defaults to spend. Only fresh, successful readings with unexpired windows can

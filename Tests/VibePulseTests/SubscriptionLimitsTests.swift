@@ -447,6 +447,36 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(LimitText.details(sample), "<0.01 credits")
   }
 
+  @MainActor
+  func testFreshIdentifiedReadingsNotifyAfterCrossingThreshold() async throws {
+    let start = Date().addingTimeInterval(-90)
+    func sample(_ used: Double, after seconds: Double) -> LimitReading {
+      let window = LimitWindow(
+        name: "Weekly", usedPercent: used, duration: .days(7),
+        resetsAt: start.addingTimeInterval(.days(3)))
+      return LimitReading(
+        windows: [window], asOf: start.addingTimeInterval(seconds), accountID: "example")
+    }
+    let tool = FakeLimitTool([.success(sample(10, after: 0)), .success(sample(95, after: 60))])
+    var messages: [String] = []
+    let notifier = LimitNotifier(request: { true }, post: { messages.append("\($0) \($1)") })
+    let model = LimitsModel(defaults: try makeDefaults(), notifier: notifier, read: tool.read)
+    await model.setAlert(.low, enabled: true)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    XCTAssertTrue(messages.isEmpty)
+    model.refresh(now: Date().addingTimeInterval(120))
+    await settled(model) { $0.readings[.codex]?.windows.first?.usedPercent == 95 }
+    XCTAssertEqual(messages, ["Codex · Weekly 5% left"])
+  }
+
+  func testReadersExposeOnlyTheAccountIdentifierNeededForAlerts() throws {
+    let output =
+      #"{"id":2,"result":{"accountId":"sample","rateLimits":{"primary":{"usedPercent":3}}}}"#
+    XCTAssertEqual(try LimitReader.parseCodex(Data(output.utf8), now: now).accountID, "sample")
+    XCTAssertEqual(try LimitReader.parseClaudeConfig(claudeConfig(cachedFor: "me")).accountID, "me")
+  }
+
   // MARK: Helpers
 
   private func window(used: Double, resetsIn: TimeInterval) -> LimitWindow {

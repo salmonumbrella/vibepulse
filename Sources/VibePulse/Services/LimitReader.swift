@@ -164,6 +164,7 @@ enum LimitReader {
     var result = try reading(
       windows, asOf: Date(timeIntervalSince1970: cache.fetchedAtMs / 1000), provider: .claude)
     result.plan = planName(config.oauthAccount?.subscriptionType?.value)
+    result.accountID = account
     return result
   }
 
@@ -189,6 +190,7 @@ enum LimitReader {
       let rateLimits: Snapshot?
       let rateLimitsByLimitId: [String: Snapshot]?
       let rateLimitResetCredits: Detail<Resets>?
+      let accountId: Detail<String>?
     }
     struct Resets: Decodable {
       let availableCount: Int
@@ -252,6 +254,7 @@ enum LimitReader {
         }
       }
     var result = try reading(windows, asOf: now, provider: .codex)
+    result.accountID = answer.result?.accountId?.value
     let primary = answer.result?.rateLimits
     result.plan = planName(primary?.planType?.value) ?? planName(snapshots[main]?.planType?.value)
     if let credits = primary?.credits?.value ?? snapshots[main]?.credits?.value,

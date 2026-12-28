@@ -22,6 +22,11 @@ final class LimitsModel: ObservableObject {
 
   private let defaults: UserDefaults
   private let read: Read
+  private let notifier: LimitNotifier
+  private var alerts: [LimitProvider: LimitAlerts] = [:]
+  @Published private(set) var alertKinds: Set<LimitAlertKind>
+  @Published private(set) var requestingAlerts = false
+  @Published private(set) var alertDenied = false
   private var inFlight: [LimitProvider: RefreshCancellation] = [:]
   private var lastAttempt: [LimitProvider: Date] = [:]
   private var retryDelay: [LimitProvider: TimeInterval] = [:]
@@ -30,15 +35,36 @@ final class LimitsModel: ObservableObject {
 
   init(
     defaults: UserDefaults = .standard,
+    notifier: LimitNotifier = LimitNotifier(),
     read: @escaping Read = { try LimitReader.read($0, cancellation: $1) }
   ) {
     self.defaults = defaults
+    self.notifier = notifier
+    alertKinds = Set(
+      (defaults.stringArray(forKey: "limitAlerts") ?? []).compactMap(LimitAlertKind.init))
     self.read = read
     menuBarMode =
       defaults.string(forKey: "limitMenuBarMode").flatMap(LimitMenuBarMode.init) ?? .spend
     menuBarProvider = defaults.string(forKey: "limitMenuBarProvider").flatMap(LimitProvider.init)
     enabledProviders = Set(
       (defaults.stringArray(forKey: Self.enabledKey) ?? []).compactMap(LimitProvider.init))
+  }
+
+  func setAlert(_ kind: LimitAlertKind, enabled: Bool) async {
+    guard !requestingAlerts else { return }
+    alertDenied = false
+    if enabled {
+      requestingAlerts = true
+      defer { requestingAlerts = false }
+      guard await notifier.request() else {
+        alertDenied = true
+        return
+      }
+      alertKinds.insert(kind)
+    } else {
+      alertKinds.remove(kind)
+    }
+    defaults.set(alertKinds.map(\.rawValue).sorted(), forKey: "limitAlerts")
   }
 
   func setProvider(_ provider: LimitProvider, enabled: Bool) {
@@ -53,6 +79,7 @@ final class LimitsModel: ObservableObject {
       lastAttempt[provider] = nil
       retryDelay[provider] = nil
       costlyProviders.remove(provider)
+      alerts[provider] = nil
     }
     defaults.set(enabledProviders.map(\.rawValue).sorted(), forKey: Self.enabledKey)
     refresh()
@@ -95,6 +122,11 @@ final class LimitsModel: ObservableObject {
       retryDelay[provider] = nil
       readings[provider] = reading
       errors[provider] = nil
+      let events = alerts[provider, default: LimitAlerts()].evaluate(
+        reading, now: Date(), enabled: alertKinds)
+      for (kind, window) in events {
+        notifier.send(kind, window: window, provider: provider.displayName)
+      }
     case .failure(let error):
       retryDelay[provider] = min(.hours(1), retryDelay[provider].map { $0 * 2 } ?? 5 * 60)
       errors[provider] = error.localizedDescription
@@ -103,6 +135,7 @@ final class LimitsModel: ObservableObject {
       // The account changed or was signed out, so the old numbers may belong to another one.
       case LimitReader.ReadError.noLimits, LimitReader.ReadError.signedOut:
         readings[provider] = nil
+        alerts[provider] = nil
       default: break
       }
     }

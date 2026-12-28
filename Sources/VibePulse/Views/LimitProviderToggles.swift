@@ -45,6 +45,27 @@ struct LimitProviderToggles: View {
           .foregroundColor(.secondary)
         }
       }
+      if !limits.enabledProviders.isEmpty {
+        Text("Notify me when").font(.callout.weight(.medium))
+        ForEach(LimitAlertKind.allCases, id: \.self) { kind in
+          Toggle(
+            kind.label,
+            isOn: Binding(
+              get: { limits.alertKinds.contains(kind) },
+              set: { enabled in Task { await limits.setAlert(kind, enabled: enabled) } }
+            )
+          )
+          .toggleStyle(.checkbox)
+          .disabled(limits.requestingAlerts)
+        }
+        Text("Alerts require a tool that identifies the account. Restarting may repeat an alert.")
+          .font(.caption)
+          .foregroundColor(.secondary)
+        if limits.alertDenied {
+          Text("Allow notifications for the installed VibePulse app in System Settings.")
+            .font(.caption).foregroundColor(.red)
+        }
+      }
       ForEach(LimitProvider.allCases.filter { limits.errors[$0] != nil }) { provider in
         Text("\(provider.displayName): \(limits.errors[provider] ?? "")")
           .font(.caption)

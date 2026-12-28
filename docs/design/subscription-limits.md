@@ -2,7 +2,7 @@
 type: Explanation
 title: Subscription limits
 description: How VibePulse reads what is left of each subscription and estimates when it runs out.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:33:29Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-28T19:35:19Z" }
 ---
 
 # Subscription limits
@@ -87,6 +87,20 @@ and a count of banked resets in the same limits answer. Zero is a known
 balance. Missing and unlimited balances
 are omitted. These details stay with the reading in memory and never change
 spend, remaining percentages or the forecast.
+
+## Session alerts
+
+Notifications are off by default. Settings lets you opt into a low limit
+(20% left or less), a forecast that runs out early, or availability after
+exhaustion. VibePulse requests permission only when enabling an alert. Only
+the choices persist. Window state is in memory, so a relaunch may repeat an alert.
+
+A fresh reading establishes a quiet baseline for each account and window.
+Claude supplies the matched account ID. Codex must supply an account ID in the
+limits answer. Tools without one, including Antigravity, stay quiet. Repeated,
+old, ambiguous and expired observations cannot trigger notifications. Each
+kind can fire once per window, with availability and low warnings taking
+precedence over a simultaneous forecast.
 
 ## Refreshing and failures
 

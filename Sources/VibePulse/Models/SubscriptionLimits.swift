@@ -57,6 +57,8 @@ struct LimitReading: Equatable, Sendable {
   var plan: String?
   var credits: Double?
   var bankedResets: Int?
+  /// Only for comparing accounts in memory. Never displayed or saved.
+  var accountID: String?
 
   func isFresh(at now: Date) -> Bool {
     (0...600).contains(now.timeIntervalSince(asOf))
